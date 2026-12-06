@@ -160,7 +160,7 @@ ul.layers .ib.act{color:var(--accent)}
 .modal textarea{height:260px;font:12px ui-monospace,Menlo,monospace}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:#16295a;border:1px solid #2d5bb0;padding:8px 14px;border-radius:8px;opacity:0;transition:.2s;pointer-events:none;z-index:60}
 .toast.on{opacity:1;transform:translateX(-50%)}
-#textEd{position:absolute;display:none;background:rgba(9,17,41,.92);border:1px solid var(--accent);color:#fff;font-weight:600;font-family:Inter,sans-serif;text-align:center;padding:2px 4px;resize:none;overflow:hidden;z-index:5;line-height:1.2;border-radius:4px}
+#textEd{position:absolute;display:none;resize:horizontal !important;min-width:40px;white-space:pre-wrap;overflow-wrap:break-word;background:rgba(9,17,41,.92);border:1px solid var(--accent);color:#fff;font-weight:600;font-family:Inter,sans-serif;text-align:center;padding:2px 4px;resize:none;overflow:hidden;z-index:5;line-height:1.2;border-radius:4px}
 .empty{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;color:var(--dim)}
 .empty.on{display:flex}
 #loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:13px}
@@ -182,7 +182,7 @@ ul.layers .ib.act{color:var(--accent)}
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v54</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v55</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -314,7 +314,7 @@ const FIELDS={
   boss:[N('radius','Hitbox radius',.5,0,30),N('rot','Facing °',1,-180,180)],
   marker:[S('role','Role',[['tank','Tank'],['healer','Healer'],['support','Support (tank or healer)'],['dps','DPS'],['other','Other']]),T('text','Label'),N('size','Size',.1,.3,4)],
   waymark:[S('mark','Mark',['A','B','C','D','1','2','3','4'].map(m=>[m,m])),N('size','Half-width (y) — 1 = 2y across',.1,.3,5)],
-  text:[TA('text','Text'),N('size','Font size',.1,.3,10),ROT,C('boxed','Dark box behind text')],
+  text:[TA('text','Text'),N('size','Font size',.1,.3,10),N('wrapW','Box width (y) — 0 = fit to text',.5,0,60),ROT,C('boxed','Dark box behind text')],
   ink:[N('width','Thickness',.05,.05,3)],
 };
 const TYPE_LABEL={circle:'Circle',donut:'Donut',rect:'Rectangle / Line',cone:'Cone',cross:'Cross',star:'Star (8-way)',tether:'Tether',arrow:'Arrow',tower:'Tower',boss:'Boss',marker:'Player',waymark:'Waymark',text:'Text',ink:'Pen stroke'};
@@ -454,7 +454,7 @@ function curSlideDoc(){return curSlide?getDoc('slides',curSlide):null;}
 const COORD_MIN=-200,COORD_MAX=400;
 const LIMITS={x:[COORD_MIN,COORD_MAX],y:[COORD_MIN,COORD_MAX],cx:[COORD_MIN,COORD_MAX],cy:[COORD_MIN,COORD_MAX],
   radius:[0,150],r:[0,150],w:[0,200],h:[0,200],width:[0,200],length:[0,200],inner:[0,150],outer:[0,150],
-  trackExtra:[-50,50],minD:[0,300],maxD:[0,300],moveSpeed:[0,30],start:[0,900],headStart:[0,900],headEnd:[0,900],end:[0,900],tele:[0,60],hit:[0,30],dur:[0,900],animLen:[1,900],t:[0,900],imgX:[COORD_MIN,COORD_MAX],imgY:[COORD_MIN,COORD_MAX],imgW:[1,400],imgRot:[-360,360],rotOff:[-360,360],notches:[0,30],imgOp:[0,1],margin:[1,30],gridStep:[0.5,20],snap:[0,10],size:[0.1,20],labelSize:[0.1,20],distSize:[0.1,10],pd:[0,300]};
+  trackExtra:[-50,50],minD:[0,300],maxD:[0,300],moveSpeed:[0,30],start:[0,900],headStart:[0,900],headEnd:[0,900],end:[0,900],tele:[0,60],hit:[0,30],dur:[0,900],animLen:[1,900],t:[0,900],imgX:[COORD_MIN,COORD_MAX],imgY:[COORD_MIN,COORD_MAX],imgW:[1,400],imgRot:[-360,360],rotOff:[-360,360],notches:[0,30],wrapW:[0,200],imgOp:[0,1],margin:[1,30],gridStep:[0.5,20],snap:[0,10],size:[0.1,20],labelSize:[0.1,20],distSize:[0.1,10],pd:[0,300]};
 function lim(k,v){const L=LIMITS[k];return L&&typeof v==='number'?clamp(v,L[0],L[1]):v;}
 function arenaOf(sl){const A={...DEFAULT_ARENA,...((sl&&sl.arena)||{})};
   for(const k of['cx','cy','margin','gridStep','snap','w','h'])if(typeof A[k]==='number')A[k]=lim(k,A[k]);
@@ -722,7 +722,16 @@ function debuffSVG(s){
       <rect x="${z*.08}" y="${bh-z*.2}" width="${(bw-z*.16)*frac}" height="${z*.12}" rx="${z*.05}" fill="${c}"/>
       <text x="${bw/2}" y="${bh*.42}" font-size="${z*(t.length>4?.5:.6)}" font-family="${FONT}" font-weight="800" fill="#fff" text-anchor="middle" dominant-baseline="central">${esc(t)}${rem!==null?`<tspan fill="${c}" dx="${z*.12}">${Math.ceil(rem)}</tspan>`:''}</text></g>`;}).join('')}</g>`};
 }
-function textBox(s){const lines=String(s.text||'').split('\n');const z=Math.max(.1,s.size);const w=Math.max(...lines.map(l=>l.length),1)*z*.58+z*.8, h=lines.length*z*1.2+z*.5;return{lines,w,h,z};}
+const _mctx=document.createElement('canvas').getContext('2d'),_mw=new Map();
+function tw(str){let v=_mw.get(str);if(v===undefined){_mctx.font=`600 100px ${FONT}`;v=_mctx.measureText(str).width/100;if(_mw.size>8000)_mw.clear();_mw.set(str,v);}return v;}
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{_mw.clear();_thumbCache&&_thumbCache.clear&&_thumbCache.clear();scheduleRender();});
+function wrapLines(text,maxEm){const out=[];for(const para of String(text||'').split('\n')){const words=para.split(' ');let line='';
+    for(let w of words){const t=line?line+' '+w:w;if(!line||tw(t)<=maxEm){line=t;}else{out.push(line);line=w;}
+      while(tw(line)>maxEm&&line.length>1){let k=line.length-1;while(k>1&&tw(line.slice(0,k))>maxEm)k--;out.push(line.slice(0,k));line=line.slice(k);}}
+    out.push(line);}return out;}
+function textBox(s){const z=Math.max(.1,s.size),W=+s.wrapW||0,pad=z*.8;
+  const lines=W>0?wrapLines(s.text,Math.max(.5,(W-pad)/z)):String(s.text||'').split('\n');
+  const w=W>0?W:Math.max(...lines.map(l=>tw(l)),.5)*z+pad, h=lines.length*z*1.2+z*.5;return{lines,w,h,z};}
 
 function shapeBody(s,live){
   switch(s.type){
@@ -875,6 +884,8 @@ function renderStage(){
   if(selIds.length===1&&canWrite){const it=items.find(i=>i.id===selIds[0]);
     if(it&&ROTATABLE.has(it.type)&&!it.locked&&!it._aimed&&!(it.target&&it.attach&&false)){const t=(it.rot||0)*Math.PI/180,hd=3.5*k,hx=it.x+hd*Math.sin(t),hy=it.y-hd*Math.cos(t);
       ov+=`<line x1="${it.x}" y1="${it.y}" x2="${hx}" y2="${hy}" stroke="#5fd3ff" stroke-width="${.08*k}" stroke-dasharray="${.25*k} ${.15*k}" pointer-events="none"/><circle data-handle="1" cx="${hx}" cy="${hy}" r="${.6*k}" fill="#5fd3ff" stroke="#fff" stroke-width="${.1*k}"/>`;}}
+  if(selIds.length===1&&canWrite){const it=items.find(i=>i.id===selIds[0]);if(it&&it.type==='text'&&!it.locked&&!textEd.open){const{w,h}=textBox(it),t=(+it.rot||0)*Math.PI/180,hx=it.x+w/2*Math.cos(t),hy=it.y+w/2*Math.sin(t);
+    ov+=`<rect data-twhandle="1" x="${hx-.35*k}" y="${hy-.8*k}" width="${.7*k}" height="${1.6*k}" rx="${.2*k}" transform="rotate(${+it.rot||0} ${hx} ${hy})" fill="#5fd3ff" stroke="#fff" stroke-width="${.08*k}" style="cursor:ew-resize"><title>Drag to set the box width — words wrap to fit</title></rect>`;}}
   // previews (my in-progress pen / arrow / marquee)
   if(preview){
     if(preview.kind==='ink')ov+=`<path transform="translate(${preview.o[0]} ${preview.o[1]})" d="${smoothPath(preview.pts)}" fill="none" stroke="${toolStyle.pen.color}" stroke-opacity="${toolStyle.pen.opacity}" stroke-width="${toolStyle.pen.width}" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>`;
@@ -1633,6 +1644,7 @@ svg.addEventListener('pointerdown',e=>{
   if(tool==='text'){const it=make('text',{x:snap(pt.x),y:snap(pt.y),text:'',color:toolStyle.text.color,size:toolStyle.text.size,name:'Text'});drag=null;openTextEd(it,true);return;}
   if(DEF[tool]){const extra={x:snap(pt.x),y:snap(pt.y)};const it=make(tool,extra);if(tool==='marker'){}addItem(it);setTool('select');drag=null;return;}
   // select tool
+  if(e.target.closest('[data-twhandle]')&&selIds.length===1){const it=getDoc('items',selIds[0]);beginGesture();touch('items',it.id);drag={mode:'tw',id:it.id,moved:false};return;}
   if(e.target.closest('[data-handle]')&&selIds.length===1){const it=getDoc('items',selIds[0]);beginGesture();touch('items',it.id);drag={mode:'rot',id:it.id,moved:false};return;}
   const addKey=e.shiftKey||e.ctrlKey||e.metaKey;
   const it=addKey?itemAt(e):itemAtPreferSel(e);
@@ -1673,6 +1685,9 @@ svg.addEventListener('pointermove',e=>{
       const v=drag.anim&&(((base.keys||[]).length)||playT>.01)?{...withKey(clone(base),playT,nx,ny),_dragPos:[nx,ny]}:{...clone(base),x:nx,y:ny};local.items.set(id,v);m[id]=[nx,ny];}
     drag.moved=true;drag.m=m;sendPresence({drag:{s:curSlide,m}});scheduleRender();return;
   }
+  if(drag.mode==='tw'){const it=getDoc('items',drag.id);if(!it)return;const d=displayItems().find(i=>i.id===it.id)||it,t=(+d.rot||0)*Math.PI/180;
+    const along=(pt.x-d.x)*Math.cos(t)+(pt.y-d.y)*Math.sin(t),z=Math.max(.1,it.size);let W=Math.round(Math.max(z*1.5,2*Math.abs(along))*4)/4;
+    drag.moved=true;local.items.set(it.id,{...clone(it),wrapW:W});scheduleRender();return;}
   if(drag.mode==='rot'){const it=getDoc('items',drag.id);if(!it)return;const off=+it.rotOff||0,dp=off?rotPt(it.x,it.y,off,arenaCtr()):[it.x,it.y];let a=Math.atan2(pt.x-dp[0],-(pt.y-dp[1]))*180/Math.PI;a=e.shiftKey?Math.round(a/15)*15:Math.round(a);a-=off;
     local.items.set(it.id,{...clone(it),rot:normRot(a)});drag.moved=true;sendPresence({drag:{s:curSlide,m:{[it.id]:[it.x,it.y,normRot(a)]}}});scheduleRender();return;}
 });
@@ -1688,7 +1703,7 @@ function endDrag(e){
     if(x1-x0>.2||y1-y0>.2){const hit=displayItems().filter(it=>{if(it.locked||it.visible===false)return false;let x=it.x,y=it.y;if(it.type==='ink'){const b=inkBBox(it);x=(b.x0+b.x1)/2;y=(b.y0+b.y1)/2;}return x>=x0&&x<=x1&&y>=y0&&y<=y1;}).map(i=>i.id);
       setSel(d.add?[...new Set([...selIds,...hit])]:hit);}preview=null;}
   if(d.mode==='erase')endGesture();
-  if(d.mode==='move'||d.mode==='rot'){
+  if(d.mode==='move'||d.mode==='rot'||d.mode==='tw'){
     if(d.moved){for(const id of(d.mode==='move'?Object.keys(d.start):[d.id])){const v=local.items.get(id);if(v){const w={...v};delete w._dragPos;queueWrite('items',id,w);}}}
     endGesture();setTimeout(()=>sendPresence({drag:null}),300);
   }
@@ -1718,25 +1733,30 @@ function openTextEd(it,isNew){
   const ta=$('textEd');ta.value=it.text||'';
   const m=svg.getScreenCTM(),wr=$('wrap').getBoundingClientRect();
   const fs=Math.max(10,it.size*m.a);ta.style.fontSize=fs+'px';ta.style.color=it.color;
-  const w=Math.max(120,(Math.max(...String(ta.value||'').split('\n').map(l=>l.length),8))*fs*.62+20);
-  ta.style.width=w+'px';ta.style.left=(m.a*it.x+m.e-wr.left-w/2)+'px';
-  ta.rows=Math.max(1,String(ta.value).split('\n').length);ta.style.top=(m.d*it.y+m.f-wr.top-ta.rows*fs*.6-4)+'px';
-  ta.style.display='block';setTimeout(()=>{ta.focus();ta.select();},0);
+  const w=+it.wrapW>0?it.wrapW*m.a:Math.max(120,(Math.max(...String(ta.value||'').split('\n').map(l=>tw(l)),4))*fs+20);
+  ta.style.width=w+'px';ta.style.left=(m.a*it.x+m.e-wr.left-w/2)+'px';textEd.w0=w;textEd.scale=m.a;
+  ta.style.display='block';ta.style.height='auto';ta.rows=1;ta.style.height=ta.scrollHeight+'px';ta.style.top=(m.d*it.y+m.f-wr.top-ta.offsetHeight/2)+'px';
+  setTimeout(()=>{ta.focus();ta.select();},0);
   if(!isNew){setSel([it.id]);}
 }
 function closeTextEd(cancel){
-  if(!textEd.open)return;const ta=$('textEd');textEd.open=false;ta.style.display='none';
+  if(!textEd.open)return;const ta=$('textEd');const nw=ta.offsetWidth;textEd.open=false;ta.style.display='none';
   const it=textEd.item,v=ta.value.replace(/\s+$/,'');
   if(cancel)return;
-  if(textEd.isNew){if(v){addItem({...it,text:v,name:v.split('\n')[0].slice(0,24)||'Text'});setTool('select');}}
-  else if(v!==it.text){if(v)patchItem(it.id,{text:v});else{edit('items',it.id,null);setSel([]);}}
+  // box resized with the grip while typing → keep that width (left edge stays put)
+  const resized=Math.abs(nw-textEd.w0)>2,sz={};
+  if(resized){const W=Math.round(nw/textEd.scale*4)/4;sz.wrapW=W;sz.x=r2(it.x+(nw-textEd.w0)/2/textEd.scale);}
+  if(textEd.isNew){if(v){addItem({...it,...sz,text:v,name:v.split('\n')[0].slice(0,24)||'Text'});setTool('select');}}
+  else if(v!==it.text||resized){if(v)patchItem(it.id,{text:v,...sz});else{edit('items',it.id,null);setSel([]);}}
 }
 $('textEd').addEventListener('keydown',e=>{
   if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();closeTextEd(false);}
   else if(e.key==='Escape'){e.preventDefault();closeTextEd(true);}
   e.stopPropagation();
 });
-$('textEd').addEventListener('input',e=>{const ta=e.target;ta.rows=Math.max(1,ta.value.split('\n').length);});
+function fitTextEd(){const ta=$('textEd');if(!textEd.open)return;const top=ta.offsetTop+ta.offsetHeight/2;ta.style.height='auto';ta.style.height=ta.scrollHeight+'px';ta.style.top=(top-ta.offsetHeight/2)+'px';}
+$('textEd').addEventListener('input',fitTextEd);
+if(window.ResizeObserver){let _lw=0;new ResizeObserver(()=>{const ta=$('textEd');if(ta.offsetWidth!==_lw){_lw=ta.offsetWidth;fitTextEd();}}).observe($('textEd'));}
 $('textEd').addEventListener('blur',()=>setTimeout(()=>closeTextEd(false),0));
 
 // keyboard
