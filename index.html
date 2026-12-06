@@ -182,7 +182,7 @@ ul.layers .ib.act{color:var(--accent)}
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v52</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v53</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -1047,6 +1047,10 @@ function updSlideSel(){setTimeout(fillSelFight);for(const id of[...selSlides])if
   const pulls=[...selSlides].filter(id=>isPull(getDoc('slides',id))).length;$('slSelN').textContent=`${n} selected${pulls&&pulls<n?` (${pulls} pull${pulls===1?'':'s'})`:pulls?' pull'+(n===1?'':'s'):' slide'+(n===1?'':'s')}`;}
 function fillSelFight(){const el=$('slSelFight');const gs=sGroups();const onlyManual=[...selSlides].every(id=>!isPull(getDoc('slides',id)));el.style.display=gs.length&&onlyManual?'':'none';
   el.innerHTML='<option value="">Move to group…</option>'+gs.map(g=>`<option value="${g.id}">${esc(g.name)}</option>`).join('')+'<option value="__none">Ungrouped</option>';}
+// move a slide to a group — and, if it's part of a multi-selection, every selected (non-pull) slide with it
+function moveSlidesToGroup(sid,g){const ids=selSlides.size>1&&selSlides.has(sid)?[...selSlides]:[sid];let n=0;beginGesture();
+  ids.forEach(id=>{const d=getDoc('slides',id);if(d&&!isPull(d)){edit('slides',id,{...clone(d),sgroup:g||null});n++;}});endGesture();
+  if(ids.length>1){selSlides.clear();updSlideSel();toast(`Moved ${n} slides`);}setViewGroup(g||'');renderSlides();scheduleThumbs();}
 function clearSlideSel(){if(!selSlides.size)return;selSlides.clear();renderSlides();updSlideSel();}
 function deleteSlides(ids){ids=ids.filter(id=>getDoc('slides',id));if(!ids.length)return;const order=slidesSorted();
   ids.forEach(id=>{edit('slides',id,null);allSlideItems(id).forEach(it=>edit('items',it.id,null));});
@@ -1133,7 +1137,7 @@ function slideMenu(sid,rect){
     ({rename:()=>{goSlide(sid);setTimeout(()=>{const t=document.querySelector('[data-st="title"]');if(t){t.focus();t.select();}},50);},
       dup:()=>dupSlide(sid),copy:()=>copySlide(sid),paste:()=>{if(curSlide!==sid)goSlide(sid);dupSlide(null,readClip('slide'));},
       up:()=>moveSlide(sid,-1),down:()=>moveSlide(sid,1),
-      mvf:()=>{const d=getDoc('slides',sid);if(d){edit('slides',sid,{...clone(d),sgroup:a.dataset.f||null});if(sid===curSlide)setViewGroup(a.dataset.f||'');renderSlides();}},
+      mvf:()=>moveSlidesToGroup(sid,a.dataset.f||''),
       del:()=>confirmBox(`Delete “${esc((getDoc('slides',sid)||{}).title||'this slide')}” for everyone? You can undo with Ctrl+Z.`,'Delete slide',()=>delSlide(sid))})[a.dataset.m]();};
 }
 function closeMenu(){const m=$('menu');if(m)m.remove();}
@@ -1455,7 +1459,8 @@ insp.addEventListener('input',e=>{
   if(el.dataset.roster!==undefined||el.dataset.showjobs!==undefined){const r=clone(metaDoc('roster'));r.id='roster';r.map={...(r.map||{})};
     if(el.dataset.roster){if(v)r.map[el.dataset.roster]=v;else delete r.map[el.dataset.roster];}else r.showJobs=!!v;edit('meta','roster',r);scheduleThumbs();return;}
   const sl=curSlideDoc();if(!sl)return;
-  if(el.dataset.st){edit('slides',sl.id,{...clone(sl),[el.dataset.st]:el.dataset.st==='sgroup'?(v||null):v});if(el.dataset.st==='sgroup'){setViewGroup(v||'');renderSlides();}scheduleThumbs();return;}
+  if(el.dataset.st==='sgroup'){moveSlidesToGroup(sl.id,v||'');return;}
+  if(el.dataset.st){edit('slides',sl.id,{...clone(sl),[el.dataset.st]:v});scheduleThumbs();return;}
   if(el.dataset.a){setEditArena(sl,{...editArena(sl),[el.dataset.a]:v});
     if(el.dataset.a==='edgeStyle')setTimeout(buildInsp);
     if((el.dataset.a==='cx'||el.dataset.a==='cy')&&isPull(sl)&&sl.fight&&getDoc('fights',sl.fight)){const f=getDoc('fights',sl.fight),A=arenaOf(getDoc('slides',sl.id)||sl);
