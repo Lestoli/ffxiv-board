@@ -182,7 +182,7 @@ ul.layers .ib.act{color:var(--accent)}
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v53</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v54</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -1342,8 +1342,8 @@ function buildInsp(){
       ${isPull(sl)?`<div class="sect" data-pb style="margin-top:0;border-top:0;padding-top:0"><h2>Pull playback</h2><p class="note">Attacks from the game show for a few seconds when they arrive, then hide. Click ● in the list to keep one showing, or click its name to flash it.</p>
         <div class="btnrow"><button class="pri" data-act="replay">▶ Replay pull</button><button data-act="stopReplay">■ Stop</button><button data-act="showAll">Show all</button><button data-act="hideAll">Hide all</button></div></div>`:''}
       <div class="sect"><h2>${isPull(sl)?'Attacks &amp; shapes':'Shapes'} <span style="color:var(--dim);letter-spacing:0;font:500 11px Inter">(top = ${isPull(sl)?(newestFirst?'latest':'earliest'):'in front'})</span>${isPull(sl)?`<button class="flipbtn" data-act="flipOrder" title="Flip the timeline order">${newestFirst?'⇅ Oldest first':'⇅ Newest first'}</button>`:''}</h2>
-        <label class="chk" style="margin:-2px 0 6px" title="Hide rows that are switched off (○) so you can see what’s on the arena"><input type="checkbox" data-onlyshown ${onlyShownList?'checked':''}>Only shown${(()=>{const L=items.filter(i=>!isUnit(i.type));const n=L.filter(isOn).length;return ` <span style="color:var(--dim)">(${n} of ${L.length})</span>`;})()}</label><ul id="layers" class="layers">${
-        rowsHTML(items.filter(i=>!isUnit(i.type)),'No shapes yet — pick a tool on the left.')}</ul><h2 style="margin-top:12px">Players &amp; markers</h2><ul class="layers" id="units">${rowsHTML(items.filter(i=>isUnit(i.type)),'No players or waymarks yet.')}</ul></div>`;
+        <label class="chk" style="margin:-2px 0 6px" title="Hide rows that are switched off (○) so you can see what’s on the arena"><input type="checkbox" data-onlyshown ${onlyShownList?'checked':''}>Only shown${(()=>{const L=items.filter(i=>!isUnit(i.type)&&i.type!=='ink');const n=L.filter(isOn).length;return ` <span style="color:var(--dim)">(${n} of ${L.length})</span>`;})()}</label><ul id="layers" class="layers">${
+        rowsHTML(items.filter(i=>!isUnit(i.type)&&i.type!=='ink'),'No shapes yet — pick a tool on the left.')}</ul><h2 style="margin-top:12px">Players &amp; markers</h2><ul class="layers" id="units">${rowsHTML(items.filter(i=>isUnit(i.type)),'No players or waymarks yet.')}</ul>${items.some(i=>i.type==='ink')?`<h2 style="margin-top:12px">Pen strokes</h2><ul class="layers" id="inks">${rowsHTML(items.filter(i=>i.type==='ink'),'')}</ul>`:''}</div>`;
     if(isPull(sl)){const pb=sp.querySelector('[data-pb]'),ly=sp.querySelector('#layers');if(pb&&ly){const lys=ly.closest('.sect');sp.prepend(lys);sp.prepend(pb);lys.style.marginTop='12px';}}
     else{const ly=sp.querySelector('#layers'),fs=sp.querySelector('fieldset'),ar=fs&&fs.querySelector(':scope > .sect');if(ly&&ar)fs.insertBefore(ly.closest('.sect'),ar);}
     sp.scrollTop=spTop;
