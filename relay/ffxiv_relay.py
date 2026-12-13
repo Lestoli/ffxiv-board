@@ -10,6 +10,8 @@ or HTTP POST (body = one or more lines).
 
   combat_start line   ->  creates a new slide "Pull #N" in the Pulls section
   cast / effect lines ->  creates a shape at the in-game position, named after the attack
+  Footprints plugin   ->  JSON lines with party positions, jobs and debuffs; recorded into the
+                          current pull (boards/<board>/tracks/<pull>) while you are in combat
 
 Run:   python ffxiv_relay.py
        python ffxiv_relay.py --board savage-p2      (same as #b=savage-p2 on the website)
@@ -19,6 +21,8 @@ Run:   python ffxiv_relay.py
 Only needs Python 3.8+ (no extra packages).
 """
 import argparse, http.client, json, math, queue, socket, socketserver, ssl, sys, threading, time
+
+TRACK_FLUSH_S = 2.0      # how often recorded movement is posted to the board
 
 DB_HOST = "ffxiv-diagram-default-rtdb.firebaseio.com"
 
@@ -68,11 +72,17 @@ class Board:
         self.conn = None
         self.rconn = None   # separate connection for reads (writer thread owns self.conn)
         self.fight_name = ""
+        # Footprints (party positions / debuffs)
+        self.roster = {}          # entityId -> [name, job, jobId, role]
+        self.cur_status = {}      # entityId -> latest debuff list
+        self.trk = None           # recording buffer for the current pull
+        self.trk_msgs = 0
         if not args.dry_run:
             f = self._active_fight()
             self.fight_name = (f or {}).get("name", "")
             self.pull_n = self._max_existing_pull((f or {}).get("id", ""))
         threading.Thread(target=self._writer, daemon=True).start()
+        threading.Thread(target=self._track_timer, daemon=True).start()
 
     # ---------- firebase REST ----------
     def _request(self, method, path, body=None, read=False):
@@ -156,12 +166,19 @@ class Board:
             self.pull_n = (self.pull_n if self.args.dry_run else self._max_existing_pull(fid)) + 1
             arena = (fight or {}).get("arena") or dict(DEFAULT_ARENA, cx=self.args.cx, cy=self.args.cy, radius=self.args.radius)
             sid = f"pull-{unix_ms}"
+            self._flush_track()
             self.slide, self.slide_t0, self.z = sid, unix_ms, 0
+            self.trk = {"sid": sid, "p": {}, "s": [], "n": 0, "last": {}, "t": time.time()}
+            for eid, lst in self.cur_status.items():          # debuffs people already have at the pull
+                if lst:
+                    self.trk["s"].append([0, eid, lst])
             slide = {"id": sid, "title": f"Pull #{self.pull_n}", "kind": "pull", "pull": self.pull_n, "fight": fid,
                      "order": self.pull_n, "startedAt": unix_ms, "arena": arena}
             if (fight or {}).get("arenaPhases"):
                 slide["arenaPhases"] = fight["arenaPhases"]   # arena changes during the fight (from: seconds)
             self.q.put(("slide", f"/slides/{sid}", slide))
+            if self.roster:
+                self.q.put(("put", f"/tracks/{sid}/party", self._party_doc()))
         print(f"\n=== {self.fight_name + ' - ' if self.fight_name else ''}Pull #{self.pull_n} started ===")
 
     def attack(self, f, line):
@@ -217,8 +234,80 @@ class Board:
         rel = (unix_ms - self.slide_t0) / 1000
         print(f"  +{rel:6.1f}s {typ:6} {name:28} {it['type']:6} at ({x:.1f}, {y:.1f})")
 
+    # ---------- Footprints: party positions / debuffs ----------
+    def _party_doc(self):
+        return {str(e): {"n": v[0], "job": v[1], "jid": v[2], "role": v[3]} for e, v in self.roster.items()}
+
+    def track(self, msg):
+        k, t = msg.get("k"), int(num(msg.get("t"), time.time() * 1000))
+        with self.lock:
+            self.trk_msgs += 1
+            if self.trk_msgs == 1:
+                print("  Footprints plugin connected: recording party positions and debuffs.")
+            trk = self.trk
+            rel = t - self.slide_t0 if trk else -1
+            if k == "party":
+                roster = {}
+                for m in msg.get("m") or []:
+                    if isinstance(m, list) and len(m) >= 5:
+                        roster[int(m[0])] = [str(m[1])[:40], str(m[2])[:4], int(num(m[3])), int(num(m[4]))]
+                if roster != self.roster:
+                    self.roster = roster
+                    print("  Party: " + ", ".join(f"{v[0]} ({v[1]})" for v in roster.values()))
+                    if trk:
+                        self.q.put(("put", f"/tracks/{trk['sid']}/party", self._party_doc()))
+            elif k == "st":
+                eid = int(num(msg.get("id")))
+                lst = []
+                for s in msg.get("s") or []:
+                    if isinstance(s, list) and len(s) >= 6:   # [statusId, iconId, stacks, remaining, category, name]
+                        lst.append([int(num(s[0])), int(num(s[1])), int(num(s[2])), r2(num(s[3])), int(num(s[4])), str(s[5])[:40]])
+                self.cur_status[eid] = lst
+                if trk and rel >= 0:
+                    trk["s"].append([rel, eid, lst])
+            elif k == "pos":
+                if not trk or rel < 0 or not msg.get("c"):        # only while a pull is on and we're in combat
+                    return
+                for p in msg.get("p") or []:
+                    if not isinstance(p, list) or len(p) < 4:
+                        continue
+                    eid, x, y, rot = int(num(p[0])), r2(num(p[1])), r2(num(p[2])), int(round(heading_to_rot(num(p[3]))))
+                    last = trk["last"].get(eid)
+                    # skip samples where nobody moved or turned (but keep one a second so gaps stay short)
+                    if last and rel - last[0] < 1000 and abs(x - last[1]) < 0.05 and abs(y - last[2]) < 0.05 \
+                            and abs((rot - last[3] + 180) % 360 - 180) < 3:
+                        continue
+                    trk["last"][eid] = (rel, x, y, rot)
+                    trk["p"].setdefault(str(eid), []).append([rel, x, y, rot])
+            if trk and time.time() - trk["t"] >= TRACK_FLUSH_S:
+                self._flush_track()
+
+    def _flush_track(self):
+        trk = self.trk
+        if not trk or (not trk["p"] and not trk["s"]):
+            if trk:
+                trk["t"] = time.time()
+            return
+        chunk = {"p": trk["p"], "s": trk["s"]}
+        self.q.put(("put", f"/tracks/{trk['sid']}/c/{trk['n']:05d}", chunk))
+        trk["n"] += 1
+        trk["p"], trk["s"], trk["t"] = {}, [], time.time()
+
+    def _track_timer(self):
+        while True:
+            time.sleep(1)
+            with self.lock:
+                if self.trk and time.time() - self.trk["t"] >= TRACK_FLUSH_S:
+                    self._flush_track()
+
     def handle(self, line):
         line = line.strip().strip("\x00")
+        if line.startswith("{"):                          # Footprints plugin
+            try:
+                self.track(json.loads(line))
+            except Exception as e:
+                print(f"  ! Could not read Footprints data ({e})")
+            return
         if "] " in line and "|" in line.split("] ", 1)[1]:   # tolerate log-style prefixes "12:41:21.528 | DBG | [Logger] ..."
             line = line.split("] ", 1)[1]
         if not line:

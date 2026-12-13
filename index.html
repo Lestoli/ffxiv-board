@@ -182,7 +182,7 @@ ul.layers .ib.act{color:var(--accent)}
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v56</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v57</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -414,8 +414,53 @@ setInterval(()=>{const now=Date.now(),lim=showSecs*1000+250;let act=false;for(co
   if(act||autoWasActive){scheduleRender();}autoWasActive=act;},200);
 // pull replay: rp={t:seconds into the pull, playing, speed}
 let rp=null,_rpTs=0;
+// TRK = recording of the pull being viewed: party roster, positions over time, debuff changes over time
+let TRK=null,showPlayers=lsGet('ffxiv-show-players')!=='0',showPlayerNames=lsGet('ffxiv-player-names')!=='0';
+function trackLoad(sid){if(TRK&&TRK.sid===sid)return;trackStop();if(!window._fbBase)return;
+  const T={sid,party:{},pos:{},st:{},maxT:0,lastRecv:0,seen:new Set()};TRK=T;
+  const rc=_fbBase.child('tracks/'+sid+'/c'),rpy=_fbBase.child('tracks/'+sid+'/party');
+  const onChunk=x=>{if(TRK!==T||T.seen.has(x.key))return;T.seen.add(x.key);trackAdd(T,x.val()||{});T.lastRecv=Date.now();scheduleRender();updPullBar();};
+  const onParty=x=>{if(TRK!==T)return;T.party=x.val()||{};scheduleRender();};
+  rc.on('child_added',onChunk);rpy.on('value',onParty);T.off=()=>{rc.off('child_added',onChunk);rpy.off('value',onParty);};}
+function trackStop(){if(TRK&&TRK.off)TRK.off();TRK=null;}
+function trackAdd(T,c){const arr=v=>Array.isArray(v)?v:v&&typeof v==='object'?Object.values(v):[];
+  for(const[eid,list]of Object.entries(c.p||{})){const P=T.pos[eid]||(T.pos[eid]={t:[],x:[],y:[],r:[]});
+    for(const q0 of arr(list)){const q=arr(q0);if(q.length<3)continue;P.t.push(+q[0]);P.x.push(+q[1]);P.y.push(+q[2]);P.r.push(+q[3]||0);T.maxT=Math.max(T.maxT,+q[0]);}
+    if(P.t.some((t,i)=>i&&t<P.t[i-1])){const ix=P.t.map((_,i)=>i).sort((a,b)=>P.t[a]-P.t[b]);for(const k of['t','x','y','r'])P[k]=ix.map(i=>P[k][i]);}}
+  for(const e0 of arr(c.s)){const e=arr(e0);if(e.length<2)continue;const L=T.st[e[1]]||(T.st[e[1]]=[]);L.push([+e[0],arr(e[2]).map(arr)]);L.sort((a,b)=>a[0]-b[0]);}}
+function trkPos(P,T){const t=P.t,n=t.length;if(!n)return null;if(T<=t[0])return[P.x[0],P.y[0],P.r[0]];if(T>=t[n-1])return[P.x[n-1],P.y[n-1],P.r[n-1]];
+  let lo=0,hi=n-1;while(hi-lo>1){const m=(lo+hi)>>1;if(t[m]<=T)lo=m;else hi=m;}
+  const span=t[hi]-t[lo];if(span>3000)return[P.x[lo],P.y[lo],P.r[lo]];const f=span?(T-t[lo])/span:0,dr=((P.r[hi]-P.r[lo]+540)%360)-180;
+  return[P.x[lo]+(P.x[hi]-P.x[lo])*f,P.y[lo]+(P.y[hi]-P.y[lo])*f,P.r[lo]+dr*f];}
+function trkStatus(eid,T){const L=TRK&&TRK.st[eid];if(!L)return null;let cur=null;for(const e of L){if(e[0]<=T)cur=e;else break;}return cur;}
+function trkLive(){return !!(TRK&&TRK.lastRecv&&Date.now()-TRK.lastRecv<8000);}
+// time (ms into the pull) the players are drawn at: replay → its playhead; recording live → newest sample; else the time last looked at
+function trkTime(){return rp?rp.t*1000:trkLive()?TRK.maxT:pullViewT*1000;}
+const TRK_ROLE={1:'tank',2:'dps',3:'dps',4:'healer'};
+// icons that failed to load are remembered and skipped, so the text drawn underneath shows instead
+const _imgMissing=new Set();window._imgMiss=el=>{_imgMissing.add(el.getAttribute('href'));el.remove();};
+const trkImg=(href,x,y,w,h)=>_imgMissing.has(href)?'':`<image href="${href}" x="${x}" y="${y}" width="${w}" height="${h}" onerror="_imgMiss(this)"/>`;
+function playersSVG(T){if(!TRK||!showPlayers)return'';const ids=Object.keys(TRK.pos);if(!ids.length)return'';
+  const order=Object.keys(TRK.party);ids.sort((a,b)=>(order.indexOf(a)+1||99)-(order.indexOf(b)+1||99));
+  let o='<g pointer-events="none">',tops='';
+  for(const eid of ids){const q=trkPos(TRK.pos[eid],T);if(!q)continue;const pm=TRK.party[eid]||{},c=ROLE_COL[TRK_ROLE[pm.role]]||ROLE_COL.other,[x,y,r]=q,a=r*Math.PI/180;
+    const f=(v)=>Math.round(v*1000)/1000,sx=Math.sin(a),cy=-Math.cos(a),px=-cy,py=sx,tip=[x+sx*1.55,y+cy*1.55],b1=[x+sx*1.05+px*.42,y+cy*1.05+py*.42],b2=[x+sx*1.05-px*.42,y+cy*1.05-py*.42];
+    o+=`<polygon points="${f(tip[0])},${f(tip[1])} ${f(b1[0])},${f(b1[1])} ${f(b2[0])},${f(b2[1])}" fill="${c}" stroke="#000" stroke-opacity=".5" stroke-width=".06"/>`
+      +`<circle cx="${f(x)}" cy="${f(y)}" r="1" fill="#0a1028" stroke="${c}" stroke-width=".16"/>`
+      +`<text x="${f(x)}" y="${f(y)}" font-size=".55" font-family="${FONT}" font-weight="800" fill="#fff" text-anchor="middle" dominant-baseline="central">${esc(pm.job||'?')}</text>`
+      +(pm.jid?trkImg(`icons/job/${+pm.jid}.png`,f(x-.86),f(y-.86),1.72,1.72):'')
+      +(showPlayerNames&&pm.n?`<text x="${f(x)}" y="${f(y+1.62)}" font-size=".58" font-family="${FONT}" font-weight="700" fill="#fff" text-anchor="middle" stroke="#000" stroke-width=".14" paint-order="stroke">${esc(String(pm.n).split(' ')[0])}</text>`:'');
+    // debuffs above the head (status category 2), with seconds left
+    const e=trkStatus(eid,T);if(e){const dt=(T-e[0])/1000,list=e[1].filter(s=>+s[4]===2&&!(+s[3]>0&&+s[3]-dt<=0)).slice(0,6);
+      if(list.length){const w=.78,h=1.04,gap=.08,tw=list.length*w+(list.length-1)*gap;let lx=x-tw/2;const ty=y-1.25-h;
+        for(const st of list){const ic=String(+st[1]).padStart(6,'0'),left=+st[3]>0?Math.ceil(+st[3]-dt):0,stacks=+st[2];
+          tops+=`<rect x="${f(lx)}" y="${f(ty)}" width="${w}" height="${h}" rx=".12" fill="#7a1f2b" stroke="#000" stroke-width=".05"/><text x="${f(lx+w/2)}" y="${f(ty+h/2)}" font-size=".42" font-family="${FONT}" font-weight="800" fill="#fff" text-anchor="middle" dominant-baseline="central">${esc(String(st[5]||'?').slice(0,2))}</text>`
+            +trkImg(`icons/status/${ic}.png`,f(lx),f(ty),w,h)
+            +(left>0?`<text x="${f(lx+w/2)}" y="${f(ty+h+.36)}" font-size=".42" font-family="${FONT}" font-weight="800" fill="#fff" text-anchor="middle" stroke="#000" stroke-width=".12" paint-order="stroke">${left}</text>`:'');
+          lx+=w+gap;}}}}
+  return o+tops+'</g>';}
 function relT(it){const sl=getDoc('slides',it.slide);const t0=sl&&sl.startedAt?sl.startedAt:0;return t0?Math.max(0,((it.at||0)-t0)/1000):0;}
-function pullDur(){const its=slideItems(curSlide).filter(i=>i.auto);return its.length?Math.ceil(Math.max(...its.map(relT))+showSecs):10;}
+function pullDur(){const its=slideItems(curSlide).filter(i=>i.auto),tr=TRK&&TRK.sid===curSlide?TRK.maxT/1000:0;return its.length||tr?Math.ceil(Math.max(tr,...(its.length?its.map(relT).map(t=>t+showSecs):[0]))):10;}
 function rpEnd(){return rp&&rp.only?rp.to:pullDur();}
 function rpStartT(){return rp&&rp.only?rp.from:0;}
 function rpTick(ts){if(!rp||!rp.playing)return;const dt=Math.min(.25,(ts-_rpTs)/1000);_rpTs=ts;rp.t+=dt*rp.speed;const D=rpEnd();if(rp.t>=D){if(rp.only&&rp.loop)rp.t=rp.from;else{rp.t=D;rp.playing=false;}}
@@ -830,6 +875,7 @@ function buildSlideSVG(sl,items,o){
   for(const it of (items._done?items:applyFace(applyRotOffs(resolveTargets(items),sl),sl))){if(it.visible===false||(it.auto&&(o.thumb?!it.pinned:!autoShown(it))))continue;const g=itemSVG(it,A,o.live,o.sel&&o.sel.has(it.id));
     if(AOE.has(it.type)&&it.type!=='boss'&&A.clip)run+=g;else{flush();s+=g;}}
   flush();
+  if(o.live&&isPull(sl)&&TRK&&TRK.sid===sl.id)s+=playersSVG(trkTime());
   return s;
 }
 function exportSVG(sl,size){const B=arenaBox(arenaOf(sl)),h=B.h,_t=sl.id===curSlide?playT:0;
@@ -849,6 +895,7 @@ function displayItems(){
 let rq=false;function scheduleRender(){if(rq)return;rq=true;requestAnimationFrame(()=>{rq=false;renderStage();syncInsp();scheduleThumbs();});}
 function renderStage(){
   const svg=$('stage'),sl=curSlideDoc();
+  if(sl&&isPull(sl)){if(!TRK||TRK.sid!==sl.id)trackLoad(sl.id);}else if(TRK)trackStop();
   if(onlyShownList&&sl){const sig=curSlide+'|'+slideItems(curSlide).filter(i=>i.auto?i.pinned:i.visible!==false).map(i=>i.id).join(',');if(sig!==renderStage._vis){const first=renderStage._vis===undefined;renderStage._vis=sig;if(!first)setTimeout(buildInsp);}}
   $('empty').classList.toggle('on',MODE!=='loading'&&loaded.slides&&!slidesSorted().length);
   if(!sl){svg.innerHTML='';svg._layers=null;return;}
@@ -945,6 +992,8 @@ function renderSlides(){
      <div class="secOpts"><select id="fightSel" style="width:100%">${opts}</select>
        ${fs.length?(rec?'<span style="color:#ff8a8a">● Recording new pulls into this fight</span>':(sf&&canWrite?`<button data-recfight="${sf}" style="padding:3px 8px">Record new pulls into this fight</button>`:'')):'<span>Click “+ New fight” to group pulls by fight.</span>'}
        <label class="chk"><input type="checkbox" id="pFollow" ${followPulls?'checked':''}>Jump to new pulls</label>
+       <label class="chk" title="Party positions and debuffs recorded by the Footprints plugin"><input type="checkbox" id="pPlayers" ${showPlayers?'checked':''}>Show players &amp; debuffs</label>
+       ${showPlayers?`<label class="chk" style="margin-left:18px"><input type="checkbox" id="pNames" ${showPlayerNames?'checked':''}>Names</label>`:''}
        <div style="display:flex;gap:6px;flex-wrap:wrap"><button data-srcfilter style="padding:3px 8px">Hide attacks from…</button><button data-pullstyle style="padding:3px 8px">Attack colors…</button></div>
        <label>Show attacks for <input type="number" id="pSecs" min="0.5" max="60" step="0.5" value="${showSecs}"> s</label>
        ${canWrite&&fp.length?`<button data-clearpulls style="padding:3px 8px">Clear ${fp.length} pull${fp.length===1?'':'s'}</button>`:''}</div></div>`},
@@ -1041,6 +1090,8 @@ function pullToSlide(){const sl=curSlideDoc();if(!sl||!isPull(sl)||!canWrite)ret
     for(const k of['target','anchorTo'])if(d[k]){if(map.has(d[k]))d[k]=map.get(d[k]);else{delete d[k];if(k==='target'){delete d.attach;delete d.track;}}}
     d.x=r2(+d.x||0);d.y=r2(+d.y||0);if(d.rot!==undefined)d.rot=normRot(+d.rot||0);if(d.length!==undefined)d.length=r2(+d.length);
     edit('items',d.id,d);n++;}
+  if(showPlayers&&TRK&&TRK.sid===sl.id){const Tm=trkTime();for(const[eid,P]of Object.entries(TRK.pos)){const q=trkPos(P,Tm);if(!q)continue;const pm=TRK.party[eid]||{};
+      edit('items',uid(),{...make('marker',{x:r2(q[0]),y:r2(q[1]),role:TRK_ROLE[pm.role]||'dps',text:pm.job||'?',name:pm.n||pm.job||'Player'}),slide:id});n++;}}
   endGesture();rp=null;goSlide(id);toast(`New slide with ${n} item${n===1?'':'s'} — edit away`);}
 function dupSlide(sid,asPaste){
   const src=asPaste||{slide:getDoc('slides',sid),items:slideItems(sid)};if(!src.slide)return;
@@ -1124,6 +1175,8 @@ $('leftCols').addEventListener('click',e=>{
 });
 $('leftCols').addEventListener('change',e=>{
   if(e.target.id==='pFollow'){followPulls=e.target.checked;lsSet('ffxiv-pull-follow',followPulls?'1':'0');}
+  if(e.target.id==='pPlayers'){showPlayers=e.target.checked;lsSet('ffxiv-show-players',showPlayers?'1':'0');renderSlides();scheduleRender();}
+  if(e.target.id==='pNames'){showPlayerNames=e.target.checked;lsSet('ffxiv-player-names',showPlayerNames?'1':'0');scheduleRender();}
   if(e.target.id==='fightSel'){viewFight=e.target.value;renderSlides();const fp=pullsOf(viewFight);if(fp[0]&&isPull(curSlideDoc()))goSlide(fp[0].id);}
   if(e.target.id==='pSecs'){const v=parseFloat(e.target.value);if(v>0){showSecs=v;lsSet('ffxiv-pull-secs',String(v));}}
 });
@@ -1924,7 +1977,7 @@ async function init(){
   myId=lsGet('ffxiv-board-uid');if(!myId){myId='u'+uid();lsSet('ffxiv-board-uid',myId);}
   const configured=window.firebase&&FIREBASE_CONFIG&&FIREBASE_CONFIG.databaseURL;
   if(configured){
-    try{firebase.initializeApp(FIREBASE_CONFIG);const base=firebase.database().ref('boards/'+BOARD);
+    try{firebase.initializeApp(FIREBASE_CONFIG);const base=firebase.database().ref('boards/'+BOARD);window._fbBase=base;
       store=firebaseStore(base);room=firebaseRoom(base,'t'+uid(),myId);MODE='shared';}
     catch(e){console.error(e);store=localStore();MODE='local';room=null;}
   } else {store=localStore();MODE='local';room=null;}
