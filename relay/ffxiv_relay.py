@@ -331,6 +331,10 @@ class Board:
                 for m in msg.get("m") or []:
                     if isinstance(m, list) and len(m) >= 5:
                         roster[int(m[0])] = [str(m[1])[:40], str(m[2])[:4], int(num(m[3])), int(num(m[4]))]
+                # merge, never drop: the plugin can briefly see only itself (party list not loaded yet,
+                # zoning, cutscenes) and that must not wipe the other players' names and jobs
+                if self.roster and trk:
+                    roster = {**self.roster, **roster}
                 if roster != self.roster:
                     self.roster = roster
                     print("  Party: " + ", ".join(f"{v[0]} ({v[1]})" for v in roster.values()))
@@ -396,7 +400,7 @@ class Board:
                 if not trk or rel < 0 or not msg.get("c"):
                     return
                 for e in msg.get("e") or []:
-                    if isinstance(e, list) and len(e) >= 8 and num(e[4]) >= 4:   # boss-sized: include in arena extent
+                    if isinstance(e, list) and len(e) >= 8 and num(e[4]) >= 4 and e[6]:   # boss-sized and targetable: include in arena extent (hidden helpers sit all over the room)
                         self._extent(num(e[1]), num(e[2]))
                 for e in msg.get("e") or []:
                     if not isinstance(e, list) or len(e) < 8:

@@ -247,7 +247,7 @@ body.mobile .sheetHead::before{content:'';width:44px;height:5px;border-radius:3p
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v72</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v73</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -488,13 +488,17 @@ setInterval(()=>{const now=Date.now(),lim=showSecs*1000+250;let act=false;for(co
 // pull replay: rp={t:seconds into the pull, playing, speed}
 let rp=null,_rpTs=0;
 // TRK = recording of the pull being viewed: party roster, positions over time, debuff changes over time
-let TRK=null,showEnemies=lsGet('ffxiv-show-enemies')!=='0',showCastbars=lsGet('ffxiv-show-castbars')!=='0',showPlayers=lsGet('ffxiv-show-players')!=='0',showPlayerNames=lsGet('ffxiv-player-names')!=='0';
+let TRK=null,showHelpers=lsGet('ffxiv-show-helpers')==='1',showEnemies=lsGet('ffxiv-show-enemies')!=='0',showCastbars=lsGet('ffxiv-show-castbars')!=='0',showPlayers=lsGet('ffxiv-show-players')!=='0',showPlayerNames=lsGet('ffxiv-player-names')!=='0';
 function trackLoad(sid){if(TRK&&TRK.sid===sid)return;trackStop();if(!window._fbBase)return;
   const T={sid,party:{},pos:{},st:{},en:{},em:{},maxT:0,lastRecv:0,seen:new Set()};TRK=T;
   const rc=_fbBase.child('tracks/'+sid+'/c'),rpy=_fbBase.child('tracks/'+sid+'/party');
   const onChunk=x=>{if(TRK!==T||T.seen.has(x.key))return;T.seen.add(x.key);trackAdd(T,x.val()||{});T.lastRecv=Date.now();scheduleRender();updPullBar();};
-  const onParty=x=>{if(TRK!==T)return;T.party=x.val()||{};scheduleRender();};
+  const onParty=x=>{if(TRK!==T)return;T.party=x.val()||{};scheduleRender();setTimeout(()=>trackFillRoster(T),1500);};
   rc.on('child_added',onChunk);rpy.on('value',onParty);T.off=()=>{rc.off('child_added',onChunk);rpy.off('value',onParty);};}
+function trackFillRoster(T){if(TRK!==T||T._filling)return;const missing=()=>Object.keys(T.pos).filter(e=>!T.party[e]);if(!missing().length)return;
+  const sl=getDoc('slides',T.sid);if(!sl)return;T._filling=true;const others=slidesPulls().filter(p=>p.id!==T.sid&&(p.fight||'')===(sl.fight||'')).sort((a,b)=>Math.abs((a.startedAt||0)-(sl.startedAt||0))-Math.abs((b.startedAt||0)-(sl.startedAt||0))).slice(0,6);
+  (async()=>{for(const p of others){if(!missing().length||TRK!==T)break;try{const v=(await _fbBase.child('tracks/'+p.id+'/party').once('value')).val()||{};
+      for(const e of missing())if(v[e])T.party[e]=v[e];}catch(_){}}scheduleRender();})();}
 function trackStop(){if(TRK&&TRK.off)TRK.off();TRK=null;}
 function trackAdd(T,c){const arr=v=>Array.isArray(v)?v:v&&typeof v==='object'?Object.values(v):[];
   for(const[eid,list]of Object.entries(c.p||{})){const P=T.pos[eid]||(T.pos[eid]={t:[],x:[],y:[],r:[]});
@@ -510,10 +514,10 @@ function trackAdd(T,c){const arr=v=>Array.isArray(v)?v:v&&typeof v==='object'?Ob
 // Shown from their first sample until a second after their last (so spawns appear and vanish).
 // Helper actors share the boss's name but are never targetable: hide those when a targetable
 // enemy with the same name exists (older recordings have them).
-function enemyHelpers(){const T=TRK;if(T._helpVer===T.maxT)return T._help;const tg=new Set(),out=new Set();
-  for(const[eid,P]of Object.entries(T.en))if(P.tg.some(v=>v))tg.add((T.em[eid]||{}).n);
-  for(const[eid,P]of Object.entries(T.en))if(!P.tg.some(v=>v)&&tg.has((T.em[eid]||{}).n))out.add(eid);
-  T._help=out;T._helpVer=T.maxT;return out;}
+// helper actors: enemies that are never targetable during the whole pull (invisible casters, markers...)
+function enemyHelpers(){const T=TRK,key=T.maxT+'|'+showHelpers;if(T._helpVer===key)return T._help;const out=new Set();
+  if(!showHelpers)for(const[eid,P]of Object.entries(T.en))if(!P.tg.some(v=>v))out.add(eid);
+  T._help=out;T._helpVer=key;return out;}
 function enemiesSVG(T){if(!TRK||!showEnemies)return'';const ids=Object.keys(TRK.en);if(!ids.length)return'';const helpers=enemyHelpers();
   const f=v=>Math.round(v*1000)/1000;let o='<g pointer-events="none">',labels='';
   for(const eid of ids){if(helpers.has(eid))continue;const P=TRK.en[eid],n=P.t.length;if(!n||T<P.t[0]-200||T>P.t[n-1]+1000)continue;
@@ -1140,6 +1144,7 @@ function renderSlides(){
        <label class="chk"><input type="checkbox" id="pFollow" ${followPulls?'checked':''}>Jump to new pulls</label>
        <label class="chk" title="Party positions and debuffs recorded by the Footprints plugin"><input type="checkbox" id="pPlayers" ${showPlayers?'checked':''}>Show players &amp; debuffs</label>
        <label class="chk" title="Bosses, adds and spawns with their real hitbox size and facing (Footprints plugin)"><input type="checkbox" id="pEnemies" ${showEnemies?'checked':''}>Show bosses &amp; adds</label>
+       ${showEnemies?`<label class="chk" style="margin-left:18px" title="Enemies that are never targetable during the pull: the invisible helpers that cast attacks"><input type="checkbox" id="pHelpers" ${showHelpers?'checked':''}>Untargetable helpers</label>`:''}
        <label class="chk" title="The enemies' cast bars, as they were at this moment of the pull"><input type="checkbox" id="pCastbars" ${showCastbars?'checked':''}>Show cast bars</label>
        ${showPlayers?`<label class="chk" style="margin-left:18px"><input type="checkbox" id="pNames" ${showPlayerNames?'checked':''}>Names</label>`:''}
        <div style="display:flex;gap:6px;flex-wrap:wrap"><button data-srcfilter style="padding:3px 8px">Hide attacks from…</button><button data-pullstyle style="padding:3px 8px">Attack colors…</button></div>
@@ -1325,7 +1330,8 @@ $('leftCols').addEventListener('click',e=>{
 });
 $('leftCols').addEventListener('change',e=>{
   if(e.target.id==='pFollow'){followPulls=e.target.checked;lsSet('ffxiv-pull-follow',followPulls?'1':'0');}
-  if(e.target.id==='pEnemies'){showEnemies=e.target.checked;lsSet('ffxiv-show-enemies',showEnemies?'1':'0');scheduleRender();}
+  if(e.target.id==='pEnemies'){showEnemies=e.target.checked;lsSet('ffxiv-show-enemies',showEnemies?'1':'0');renderSlides();scheduleRender();}
+  if(e.target.id==='pHelpers'){showHelpers=e.target.checked;lsSet('ffxiv-show-helpers',showHelpers?'1':'0');scheduleRender();}
   if(e.target.id==='pCastbars'){showCastbars=e.target.checked;lsSet('ffxiv-show-castbars',showCastbars?'1':'0');updCastbars();}
   if(e.target.id==='pPlayers'){showPlayers=e.target.checked;lsSet('ffxiv-show-players',showPlayers?'1':'0');renderSlides();scheduleRender();}
   if(e.target.id==='pNames'){showPlayerNames=e.target.checked;lsSet('ffxiv-player-names',showPlayerNames?'1':'0');scheduleRender();}
@@ -1415,7 +1421,7 @@ function newFightBox(){
 }
 function fightMenu(fid,rect){
   closeMenu();const f=getDoc('fights',fid);if(!f)return;const cur=curSlideDoc();const m=document.createElement('div');m.className='menu';m.id='menu';
-  m.innerHTML=`<button data-m="rename">Rename fight</button><button data-m="center">Arena center…</button>${cur?'<button data-m="arena">Use current slide’s arena for new pulls</button>':''}${f.arena?'<button data-m="applyall">Apply fight arena to all its pulls</button>':''}<button data-m="rec">Record new pulls here</button><hr><button data-m="del" style="color:#ffb3bb">Delete fight & its pulls</button>`;
+  m.innerHTML=`<button data-m="rename">Rename fight</button><button data-m="center">Arena center…</button>${cur?'<button data-m="arena">Use current slide’s arena for new pulls</button>':''}${f.arena?'<button data-m="applyall">Apply fight arena to all its pulls</button>':''}<button data-m="fit">Fit arena to where everyone went</button><button data-m="rec">Record new pulls here</button><hr><button data-m="del" style="color:#ffb3bb">Delete fight & its pulls</button>`;
   document.body.appendChild(m);const x=Math.min(rect.right+4,innerWidth-250),y=Math.min(rect.bottom,innerHeight-m.offsetHeight-8);m.style.left=x+'px';m.style.top=y+'px';
   m.onclick=e=>{const a=e.target.closest('[data-m]');if(!a)return;closeMenu();
     ({rename:()=>{openModal(`<h2>Rename fight</h2><div class="row two"><label>Name</label><input type="text" id="frIn" maxlength="40" value="${esc(f.name||'')}"></div><div class="btnrow"><button class="pri" id="frOk">Save</button><button data-close>Cancel</button></div>`);
@@ -1423,9 +1429,31 @@ function fightMenu(fid,rect){
       arena:()=>{edit('fights',fid,{...clone(getDoc('fights',fid)),arena:clone(arenaOf(cur)),arenaPhases:clone(cur.arenaPhases||[])});toast(`New pulls in ${f.name} will use this arena`);},
       center:()=>fightCenterBox(fid),
       applyall:()=>applyFightArena(fid),
+      fit:()=>fitFightArena(fid),
       rec:()=>{edit('fights',fid,{...clone(getDoc('fights',fid)),activeAt:Date.now()});toast(`New pulls will go into ${f.name}`);},
       del:()=>confirmBox(`Delete “${esc(f.name)}” and its ${pullsOf(fid).length} pulls for everyone? You can undo with Ctrl+Z.`,'Delete fight',()=>{pullsOf(fid).forEach(sl=>{edit('slides',sl.id,null);allSlideItems(sl.id).forEach(it=>edit('items',it.id,null));});edit('fights',fid,null);viewFight=null;if(!getDoc('slides',curSlide)||isPull(curSlideDoc())&&(curSlideDoc().fight||'')===fid){const m2=slidesManual();curSlide=null;if(m2[0])goSlide(m2[0].id);else renderAll();}renderSlides();})})[a.dataset.m]();};
 }
+// Arena size from the recordings: the area the party (and targetable enemies) actually used across the
+// fight's pulls, rounded up to 5y. Fixes arenas measured too big (e.g. a whole room) or too small.
+async function fitFightArena(fid){const f=getDoc('fights',fid);if(!f||!window._fbBase){toast('Needs the shared board');return;}
+  const pl=pullsOf(fid);if(!pl.length){toast('No pulls recorded for this fight');return;}toast(`Reading ${pl.length} pulls…`);
+  const xs=[],ys=[];
+  for(const p of pl){try{const c=(await _fbBase.child('tracks/'+p.id+'/c').once('value')).val()||{};
+    for(const ch of Object.values(c)){if(!ch)continue;
+      for(const L of Object.values(ch.p||{}))for(const q of(Array.isArray(L)?L:Object.values(L||{})))if(q&&isFinite(+q[1])){xs.push(+q[1]);ys.push(+q[2]);}
+      for(const L of Object.values(ch.e||{}))for(const q of(Array.isArray(L)?L:Object.values(L||{})))if(q&&q[5]&&isFinite(+q[1])){xs.push(+q[1]);ys.push(+q[2]);}}}catch(_){}}
+  if(xs.length<20){toast('Not enough recorded movement for this fight (needs the Footprints plugin)');return;}
+  // ignore the odd stray sample (knockbacks off the edge, people still running in)
+  const q=(a,f)=>{const b=[...a].sort((m,n)=>m-n);return b[Math.min(b.length-1,Math.max(0,Math.round(f*(b.length-1))))];};
+  const x0=q(xs,.005),x1=q(xs,.995),y0=q(ys,.005),y1=q(ys,.995),up=v=>Math.max(10,Math.ceil(v/5)*5);
+  const cx=r2((x0+x1)/2),cy=r2((y0+y1)/2),w=up(x1-x0),h=up(y1-y0),base=clone(f.arena||arenaOf(pl[0]));
+  const A=Math.abs(w-h)<=5?{...base,shape:base.shape==='circle'?'circle':'square',cx,cy,radius:Math.max(w,h)/2}:{...base,shape:'rect',cx,cy,w,h,radius:Math.max(w,h)/2};
+  const was=f.arena?(f.arena.shape==='rect'?`${f.arena.w}×${f.arena.h}y`:`${2*(+f.arena.radius||20)}y`):'?',now=A.shape==='rect'?`${w}×${h}y`:`${2*A.radius}y`;
+  confirmBox(`Set <b>${esc(f.name)}</b>'s arena to <b>${now}</b> centred at ${cx}, ${cy} (was ${was}), from where everyone went in ${pl.length} pulls? This updates the fight and all its pulls. Undo with Ctrl+Z.`,'Fit arena',()=>{
+    const fix=a=>({...(a||{}),shape:A.shape,cx:A.cx,cy:A.cy,radius:A.radius,...(A.shape==='rect'?{w:A.w,h:A.h}:{})});
+    beginGesture();edit('fights',fid,{...clone(getDoc('fights',fid)),arena:fix(getDoc('fights',fid).arena),measured:true,fitted:true});
+    pullsOf(fid).forEach(sl=>edit('slides',sl.id,{...clone(sl),arena:fix(sl.arena)}));endGesture();
+    if(isPull(curSlideDoc())&&(curSlideDoc().fight||'')===fid)fitView();scheduleRender();toast(`${f.name}: arena ${now}`);});}
 // a fight's arena centre: stored on the fight (the relay copies fight.arena into every new pull)
 function setFightCenter(fid,cx,cy,moveExisting){const f=getDoc('fights',fid);if(!f)return;const pl=pullsOf(fid);
   const baseA=f.arena?clone(f.arena):clone(arenaOf(pl[0]||null));const fix=A=>({...A,cx,cy});
