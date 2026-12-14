@@ -247,7 +247,7 @@ body.mobile .sheetHead::before{content:'';width:44px;height:5px;border-radius:3p
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v67</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v68</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -488,9 +488,9 @@ setInterval(()=>{const now=Date.now(),lim=showSecs*1000+250;let act=false;for(co
 // pull replay: rp={t:seconds into the pull, playing, speed}
 let rp=null,_rpTs=0;
 // TRK = recording of the pull being viewed: party roster, positions over time, debuff changes over time
-let TRK=null,showCastbars=lsGet('ffxiv-show-castbars')!=='0',showPlayers=lsGet('ffxiv-show-players')!=='0',showPlayerNames=lsGet('ffxiv-player-names')!=='0';
+let TRK=null,showEnemies=lsGet('ffxiv-show-enemies')!=='0',showCastbars=lsGet('ffxiv-show-castbars')!=='0',showPlayers=lsGet('ffxiv-show-players')!=='0',showPlayerNames=lsGet('ffxiv-player-names')!=='0';
 function trackLoad(sid){if(TRK&&TRK.sid===sid)return;trackStop();if(!window._fbBase)return;
-  const T={sid,party:{},pos:{},st:{},maxT:0,lastRecv:0,seen:new Set()};TRK=T;
+  const T={sid,party:{},pos:{},st:{},en:{},em:{},maxT:0,lastRecv:0,seen:new Set()};TRK=T;
   const rc=_fbBase.child('tracks/'+sid+'/c'),rpy=_fbBase.child('tracks/'+sid+'/party');
   const onChunk=x=>{if(TRK!==T||T.seen.has(x.key))return;T.seen.add(x.key);trackAdd(T,x.val()||{});T.lastRecv=Date.now();scheduleRender();updPullBar();};
   const onParty=x=>{if(TRK!==T)return;T.party=x.val()||{};scheduleRender();};
@@ -500,7 +500,28 @@ function trackAdd(T,c){const arr=v=>Array.isArray(v)?v:v&&typeof v==='object'?Ob
   for(const[eid,list]of Object.entries(c.p||{})){const P=T.pos[eid]||(T.pos[eid]={t:[],x:[],y:[],r:[]});
     for(const q0 of arr(list)){const q=arr(q0);if(q.length<3)continue;P.t.push(+q[0]);P.x.push(+q[1]);P.y.push(+q[2]);P.r.push(+q[3]||0);T.maxT=Math.max(T.maxT,+q[0]);}
     if(P.t.some((t,i)=>i&&t<P.t[i-1])){const ix=P.t.map((_,i)=>i).sort((a,b)=>P.t[a]-P.t[b]);for(const k of['t','x','y','r'])P[k]=ix.map(i=>P[k][i]);}}
-  for(const e0 of arr(c.s)){const e=arr(e0);if(e.length<2)continue;const L=T.st[e[1]]||(T.st[e[1]]=[]);L.push([+e[0],arr(e[2]).map(arr)]);L.sort((a,b)=>a[0]-b[0]);}}
+  for(const e0 of arr(c.s)){const e=arr(e0);if(e.length<2)continue;const L=T.st[e[1]]||(T.st[e[1]]=[]);L.push([+e[0],arr(e[2]).map(arr)]);L.sort((a,b)=>a[0]-b[0]);}
+  // enemies: samples [t,x,y,rot,hp%,targetable] and meta {n:name,r:hitbox radius}
+  for(const[eid,m]of Object.entries(c.em||{}))if(m&&typeof m==='object')T.em[eid]=m;
+  for(const[eid,list]of Object.entries(c.e||{})){const P=T.en[eid]||(T.en[eid]={t:[],x:[],y:[],r:[],hp:[],tg:[]});
+    for(const q0 of arr(list)){const q=arr(q0);if(q.length<3)continue;P.t.push(+q[0]);P.x.push(+q[1]);P.y.push(+q[2]);P.r.push(+q[3]||0);P.hp.push(q.length>4?+q[4]:100);P.tg.push(q.length>5?+q[5]:1);T.maxT=Math.max(T.maxT,+q[0]);}
+    if(P.t.some((t,i)=>i&&t<P.t[i-1])){const ix=P.t.map((_,i)=>i).sort((a,b)=>P.t[a]-P.t[b]);for(const k of['t','x','y','r','hp','tg'])P[k]=ix.map(i=>P[k][i]);}}}
+// Bosses, adds and spawns at time T: a ring the size of their real hitbox, a facing marker, name and HP.
+// Shown from their first sample until a second after their last (so spawns appear and vanish).
+function enemiesSVG(T){if(!TRK||!showEnemies)return'';const ids=Object.keys(TRK.en);if(!ids.length)return'';
+  const f=v=>Math.round(v*1000)/1000;let o='<g pointer-events="none">',labels='';
+  for(const eid of ids){const P=TRK.en[eid],n=P.t.length;if(!n||T<P.t[0]-200||T>P.t[n-1]+1000)continue;
+    const q=trkPos(P,T);if(!q)continue;const[x,y,rd]=q,m=TRK.em[eid]||{},R=Math.max(.5,+m.r||1),a=rd*Math.PI/180;
+    let lo=0;while(lo<n-1&&P.t[lo+1]<=T)lo++;const hp=P.hp[lo],tg=P.tg[lo];
+    const sx=Math.sin(a),cy=-Math.cos(a),px=-cy,py=sx,op=tg?1:.45,col='#ff5b4a';
+    // front arc (90 degrees) like the game's target ring, plus a small notch
+    const arc=(ang)=>[x+Math.sin(ang)*R,y-Math.cos(ang)*R],a1=arc(a-Math.PI/4),a2=arc(a+Math.PI/4);
+    o+=`<g opacity="${op}"><circle cx="${f(x)}" cy="${f(y)}" r="${f(R)}" fill="${col}" fill-opacity=".1" stroke="${col}" stroke-width=".12"${tg?'':' stroke-dasharray=".4 .3"'}/>`
+      +`<path d="M ${f(a1[0])} ${f(a1[1])} A ${f(R)} ${f(R)} 0 0 1 ${f(a2[0])} ${f(a2[1])}" fill="none" stroke="#ffd0c8" stroke-width=".28" stroke-linecap="round"/>`
+      +`<polygon points="${f(x+sx*(R+.55))},${f(y+cy*(R+.55))} ${f(x+sx*(R-.05)+px*.35)},${f(y+cy*(R-.05)+py*.35)} ${f(x+sx*(R-.05)-px*.35)},${f(y+cy*(R-.05)-py*.35)}" fill="#ffd0c8"/>`
+      +`<circle cx="${f(x)}" cy="${f(y)}" r=".22" fill="${col}"/></g>`;
+    if(showPlayerNames&&m.n)labels+=`<text x="${f(x)}" y="${f(y+R+.75)}" font-size=".62" font-family="${FONT}" font-weight="800" fill="#ffd9d3" text-anchor="middle" stroke="#000" stroke-width=".14" paint-order="stroke" opacity="${op}">${esc(m.n)}${hp<100?` ${hp}%`:''}</text>`;}
+  return o+labels+'</g>';}
 function trkPos(P,T){const t=P.t,n=t.length;if(!n)return null;if(T<=t[0])return[P.x[0],P.y[0],P.r[0]];if(T>=t[n-1])return[P.x[n-1],P.y[n-1],P.r[n-1]];
   let lo=0,hi=n-1;while(hi-lo>1){const m=(lo+hi)>>1;if(t[m]<=T)lo=m;else hi=m;}
   const span=t[hi]-t[lo];if(span>3000)return[P.x[lo],P.y[lo],P.r[lo]];const f=span?(T-t[lo])/span:0,dr=((P.r[hi]-P.r[lo]+540)%360)-180;
@@ -959,7 +980,7 @@ function buildSlideSVG(sl,items,o){
   for(const it of (items._done?items:applyFace(resolveTargets(applyRotOffs(items,sl),sl),sl))){if(it.visible===false||(it.auto&&(o.thumb?!it.pinned:!autoShown(it))))continue;const g=itemSVG(it,A,o.live,o.sel&&o.sel.has(it.id));
     if(AOE.has(it.type)&&it.type!=='boss'&&A.clip)run+=g;else{flush();s+=g;}}
   flush();
-  if(o.live&&isPull(sl)&&TRK&&TRK.sid===sl.id)s+=playersSVG(trkTime());
+  if(o.live&&isPull(sl)&&TRK&&TRK.sid===sl.id){const tt=trkTime();s+=enemiesSVG(tt)+playersSVG(tt);}
   return s;
 }
 function exportSVG(sl,size){const B=arenaBox(arenaOf(sl)),h=B.h,_t=sl.id===curSlide?playT:0;
@@ -1104,6 +1125,7 @@ function renderSlides(){
        ${fs.length?(rec?'<span style="color:#ff8a8a">● Recording new pulls into this fight</span>':(sf&&canWrite?`<button data-recfight="${sf}" style="padding:3px 8px">Record new pulls into this fight</button>`:'')):'<span>Click “+ New fight” to group pulls by fight.</span>'}
        <label class="chk"><input type="checkbox" id="pFollow" ${followPulls?'checked':''}>Jump to new pulls</label>
        <label class="chk" title="Party positions and debuffs recorded by the Footprints plugin"><input type="checkbox" id="pPlayers" ${showPlayers?'checked':''}>Show players &amp; debuffs</label>
+       <label class="chk" title="Bosses, adds and spawns with their real hitbox size and facing (Footprints plugin)"><input type="checkbox" id="pEnemies" ${showEnemies?'checked':''}>Show bosses &amp; adds</label>
        <label class="chk" title="The enemies' cast bars, as they were at this moment of the pull"><input type="checkbox" id="pCastbars" ${showCastbars?'checked':''}>Show cast bars</label>
        ${showPlayers?`<label class="chk" style="margin-left:18px"><input type="checkbox" id="pNames" ${showPlayerNames?'checked':''}>Names</label>`:''}
        <div style="display:flex;gap:6px;flex-wrap:wrap"><button data-srcfilter style="padding:3px 8px">Hide attacks from…</button><button data-pullstyle style="padding:3px 8px">Attack colors…</button></div>
@@ -1289,6 +1311,7 @@ $('leftCols').addEventListener('click',e=>{
 });
 $('leftCols').addEventListener('change',e=>{
   if(e.target.id==='pFollow'){followPulls=e.target.checked;lsSet('ffxiv-pull-follow',followPulls?'1':'0');}
+  if(e.target.id==='pEnemies'){showEnemies=e.target.checked;lsSet('ffxiv-show-enemies',showEnemies?'1':'0');scheduleRender();}
   if(e.target.id==='pCastbars'){showCastbars=e.target.checked;lsSet('ffxiv-show-castbars',showCastbars?'1':'0');updCastbars();}
   if(e.target.id==='pPlayers'){showPlayers=e.target.checked;lsSet('ffxiv-show-players',showPlayers?'1':'0');renderSlides();scheduleRender();}
   if(e.target.id==='pNames'){showPlayerNames=e.target.checked;lsSet('ffxiv-player-names',showPlayerNames?'1':'0');scheduleRender();}

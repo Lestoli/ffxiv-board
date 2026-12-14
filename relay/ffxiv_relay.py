@@ -197,7 +197,7 @@ class Board:
             sid = f"pull-{unix_ms}"
             self._flush_track()
             self.slide, self.slide_t0, self.z = sid, unix_ms, 0
-            self.trk = {"sid": sid, "p": {}, "s": [], "n": 0, "last": {}, "t": time.time()}
+            self.trk = {"sid": sid, "p": {}, "s": [], "e": {}, "em": {}, "em_sent": {}, "elast": {}, "n": 0, "last": {}, "t": time.time()}
             for eid, lst in self.cur_status.items():          # debuffs people already have at the pull
                 if lst:
                     self.trk["s"].append([0, eid, lst])
@@ -322,6 +322,26 @@ class Board:
                         continue
                     trk["last"][eid] = (rel, x, y, rot)
                     trk["p"].setdefault(str(eid), []).append([rel, x, y, rot])
+            elif k == "en":
+                # enemies: bosses, adds, spawns with hitbox radius; recorded like the party
+                if not trk or rel < 0 or not msg.get("c"):
+                    return
+                for e in msg.get("e") or []:
+                    if not isinstance(e, list) or len(e) < 8:
+                        continue
+                    eid = int(num(e[0]))
+                    x, y, rot = r2(num(e[1])), r2(num(e[2])), int(round(heading_to_rot(num(e[3]))))
+                    rad, hp, tg, nm = r2(num(e[4])), int(num(e[5])), 1 if num(e[6]) else 0, str(e[7])[:60]
+                    meta = {"n": nm, "r": rad}
+                    if trk["em_sent"].get(eid) != meta:
+                        trk["em_sent"][eid] = meta
+                        trk["em"][str(eid)] = meta
+                    last = trk["elast"].get(eid)
+                    if last and rel - last[0] < 1000 and abs(x - last[1]) < 0.05 and abs(y - last[2]) < 0.05 \
+                            and abs((rot - last[3] + 180) % 360 - 180) < 3 and hp == last[4] and tg == last[5]:
+                        continue
+                    trk["elast"][eid] = (rel, x, y, rot, hp, tg)
+                    trk["e"].setdefault(str(eid), []).append([rel, x, y, rot, hp, tg])
             if trk and time.time() - trk["t"] >= TRACK_FLUSH_S:
                 self._flush_track()
                 self._update_centre()
@@ -353,14 +373,18 @@ class Board:
 
     def _flush_track(self):
         trk = self.trk
-        if not trk or (not trk["p"] and not trk["s"]):
+        if not trk or (not trk["p"] and not trk["s"] and not trk.get("e") and not trk.get("em")):
             if trk:
                 trk["t"] = time.time()
             return
         chunk = {"p": trk["p"], "s": trk["s"]}
+        if trk.get("e"):
+            chunk["e"] = trk["e"]
+        if trk.get("em"):
+            chunk["em"] = trk["em"]
         self.q.put(("put", f"/tracks/{trk['sid']}/c/{trk['n']:05d}", chunk))
         trk["n"] += 1
-        trk["p"], trk["s"], trk["t"] = {}, [], time.time()
+        trk["p"], trk["s"], trk["e"], trk["em"], trk["t"] = {}, [], {}, {}, time.time()
 
     def _track_timer(self):
         while True:
