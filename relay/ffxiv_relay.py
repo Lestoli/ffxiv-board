@@ -73,7 +73,8 @@ class Board:
         self.z = 0
         self.seq = 0
         self.conn = None
-        self.rconn = None   # separate connection for reads (writer thread owns self.conn)
+        self.rconn = None
+        self.iconn = None   # Overhead requests run on their own connection (different thread)
         self.fight_name = ""
         # Footprints (party positions / debuffs)
         self.roster = {}          # entityId -> [name, job, jobId, role]
@@ -101,8 +102,8 @@ class Board:
         threading.Thread(target=self._track_timer, daemon=True).start()
 
     # ---------- firebase REST ----------
-    def _request(self, method, path, body=None, read=False):
-        attr = "rconn" if read else "conn"
+    def _request(self, method, path, body=None, read=False, attr=None):
+        attr = attr or ("rconn" if read else "conn")
         for attempt in range(3):
             try:
                 if getattr(self, attr) is None:
@@ -352,12 +353,18 @@ class Board:
                     return
                 # Whole party moved 30y+ within a moment = taken to another spot for a phase:
                 # that spot gets worked out as its own arena change.
-                if pts0 and self.prev_me and rel - self.prev_me[0] < 3000 and \
-                        math.hypot(self.me[0] - self.prev_me[1], self.me[1] - self.prev_me[2]) > 30:
-                    self.seg = {"t0": rel, "from": max(0, int(rel / 1000) - 1), "bbox": None, "n": 0, "set": None}
-                    print(f"  Party moved to another spot at {self.seg['from'] // 60}:{self.seg['from'] % 60:02d} - working out that arena")
-                if pts0:
-                    self.prev_me = (rel, self.me[0], self.me[1])
+                # Compare each player with their own last spot (people coming into or leaving view
+                # don't count), and only when most of the party jumped 30y+ at once.
+                cur = {int(num(p[0])): (num(p[1]), num(p[2])) for p in (msg.get("p") or []) if isinstance(p, list) and len(p) >= 4}
+                if self.prev_me and rel - self.prev_me[0] < 3000:
+                    prev = self.prev_me[1]
+                    both = [e for e in cur if e in prev]
+                    moved = [e for e in both if math.hypot(cur[e][0] - prev[e][0], cur[e][1] - prev[e][1]) > 30]
+                    if len(both) >= 2 and len(moved) >= max(2, int(len(both) * 0.75)):
+                        self.seg = {"t0": rel, "from": max(0, int(rel / 1000) - 1), "bbox": None, "n": 0, "set": None}
+                        print(f"  Party moved to another spot at {self.seg['from'] // 60}:{self.seg['from'] % 60:02d} - working out that arena")
+                if cur:
+                    self.prev_me = (rel, cur)
                     if self.seg:
                         self.seg["n"] += 1
                 for x0, y0 in pts0:
@@ -525,7 +532,8 @@ class Board:
         # The picture itself is big (1-3 MB): write it straight away, outside the queue, and say how it went.
         kb = len(data) // 1024
         ok = self.args.dry_run or self._request("PUT", self.base + f"/meta/img_{iid}",
-                                                {"id": "img_" + iid, "data": data, "w": int(num(d.get("w"))), "h": int(num(d.get("h"))), "name": name}) is not None
+                                                {"id": "img_" + iid, "data": data, "w": int(num(d.get("w"))), "h": int(num(d.get("h"))), "name": name},
+                                                attr="iconn") is not None
         if not ok:
             print(f"  ! Couldn't save the Overhead picture to the board ({kb} KB)")
             return f"couldn't save the picture to the board ({kb} KB) - see the relay window"
@@ -556,7 +564,7 @@ class Board:
                     pa["radius"] = num(d.get("radius"))
                 self._upsert_phase(t, pa, keep_img=False)
             print(f"  Arena change from {t // 60}:{t % 60:02d} has its picture now ({(fight or {}).get('name', 'this pull')})")
-            return "ok"
+            return f"ok|the arena change from {t // 60}:{t % 60:02d} of {(fight or {}).get('name', 'this pull')}"
         if fight:
             fa = dict(fight.get("arena") or arena or DEFAULT_ARENA, **upd)
             fight["arena"] = fa
@@ -573,14 +581,15 @@ class Board:
         # every earlier pull of this fight gets it too
         n = 0
         if fight and not self.args.dry_run:
-            slides = self._request("GET", self.base + "/slides", read=True) or {}
+            slides = self._request("GET", self.base + "/slides", attr="iconn") or {}
             for sid, sl in slides.items():
                 if sid == slide or not isinstance(sl, dict) or sl.get("kind") != "pull" or (sl.get("fight") or "") != fight["id"]:
                     continue
                 self.q.put(("put", f"/slides/{sid}/arena", dict(sl.get("arena") or arena or DEFAULT_ARENA, **upd)))
                 n += 1
-        print(f"  Arena picture from Overhead added to {(fight or {}).get('name', 'the current pull')}" + (f" and {n} earlier pulls" if n else ""))
-        return "ok"
+        where = f"{(fight or {}).get('name', 'the current pull')}" + (f" and {n} earlier pulls" if n else "")
+        print(f"  Arena picture from Overhead added to {where}")
+        return f"ok|the starting arena of {where}"
 
     def _flush_track(self):
         trk = self.trk
