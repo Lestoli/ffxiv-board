@@ -235,7 +235,7 @@ body.mobile .sheetHead::before{content:'';width:44px;height:5px;border-radius:3p
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v62</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v63</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -628,15 +628,17 @@ function rotPt(x,y,deg,c){const a=deg*Math.PI/180,co=Math.cos(a),si=Math.sin(a);
 function applyFace(items,sl){if(!items.some(i=>i.faceMode))return items;const c=arenaCtr(sl);
   return items.map(it=>{if(!it.faceMode||!ROTATABLE.has(it.type))return it;const dx=c[0]-it.x,dy=c[1]-it.y;if(Math.hypot(dx,dy)<1e-6)return it;
     return{...it,rot:normRot(Math.atan2(dx,-dy)*180/Math.PI+(it.faceMode==='out'?180:0))};});}
+// Runs BEFORE targeting: a shape's offset moves where it sits; aiming/tracking then points at where the
+// target is actually drawn. Shapes whose origin follows another (attached / "Origin follows") get their
+// spot from that shape: with their own offset that spot is spun too; without one they turn with the parent.
 function applyRotOffs(items,sl){if(!items.some(i=>+i.rotOff))return items;const c=arenaCtr(sl),by=new Map(items.map(i=>[i.id,i]));
-  const offOf=id=>{const t=by.get(id);return t?+t.rotOff||0:0;};
-  return items.map(it=>{if(it._ro)return it;
-    if(it.type==='tether'){if(!it._a)return it;const da=offOf(it.a),db=offOf(it.b);if(!da&&!db)return it;const A=da?rotPt(it._a[0],it._a[1],da,c):it._a,B=db?rotPt(it._b[0],it._b[1],db,c):it._b;
-      return{...it,_ro:1,_a:A,_b:B,x:(A[0]+B[0])/2,y:(A[1]+B[1])/2};}
-    const pid=it.anchorTo||(it.target&&it.attach?it.target:null),d=pid&&by.get(pid)?offOf(pid):+it.rotOff||0;if(!d)return it;
-    const n={...it,_ro:1};[n.x,n.y]=rotPt(+it.x||0,+it.y||0,d,c);
-    if(Array.isArray(it.pts)){const a=d*Math.PI/180,co=Math.cos(a),si=Math.sin(a);n.pts=it.pts.map(q=>[co*q[0]-si*q[1],si*q[0]+co*q[1]]);}
-    if(ROTATABLE.has(it.type)&&it.type!=='text')n.rot=normRot((+it.rot||0)+d);return n;});}
+  return items.map(it=>{if(it._ro||it.type==='tether')return it;const own=+it.rotOff||0;
+    const pid=it.anchorTo||(it.target&&it.attach?it.target:null),par=pid&&by.get(pid);
+    if(par){const d=own||(+par.rotOff||0);if(!d)return it;const n={...it,_ro:1};if(own)n._roAnch=own;
+      if(ROTATABLE.has(it.type)&&it.type!=='text')n.rot=normRot((+it.rot||0)+d);return n;}
+    if(!own)return it;const n={...it,_ro:1};[n.x,n.y]=rotPt(+it.x||0,+it.y||0,own,c);
+    if(Array.isArray(it.pts)){const a=own*Math.PI/180,co=Math.cos(a),si=Math.sin(a);n.pts=it.pts.map(q=>[co*q[0]-si*q[1],si*q[0]+co*q[1]]);}
+    if(ROTATABLE.has(it.type)&&it.type!=='text')n.rot=normRot((+it.rot||0)+own);return n;});}
 const rotBtns=(attr)=>`${numRow('rotOff','Rotation offset °',45,-180,180,attr)}<div class="row two"><label></label><div class="btnrow" style="margin:0;gap:4px">${[[-90,'⟲ 90°'],[-45,'⟲ 45°'],[45,'⟳ 45°'],[90,'⟳ 90°'],[0,'Reset']].map(([d,l])=>`<button data-rotall="${d}" style="padding:3px 7px">${l}</button>`).join('')}</div></div><p class="note" style="margin-top:0">Spins it around the arena's centre without moving its saved spot — e.g. ⟲ 90° makes an East spawn read as North.</p>`;
 function patchItem(id,patch){const d=getDoc('items',id);if(!d)return;if('rot' in patch&&!('faceMode' in patch)&&d.faceMode)patch={...patch,faceMode:null};edit('items',id,{...clone(d),...patch});}
 
@@ -700,10 +702,10 @@ function armsPoly(n,width,length){
   return pts.map(q=>q.join(',')).join(' ');
 }
 // targets: aim rotation at / stick to another item; tethers: resolve endpoints
-function resolveTargets(items){
-  let by=new Map(items.map(i=>[i.id,i]));
+function resolveTargets(items,sl){
+  let by=new Map(items.map(i=>[i.id,i]));let _c=null;
   const ok=t=>t&&t.type!=='tether'&&t.type!=='ink'&&t.visible!==false;
-  items=items.map(it=>{const oid=it.anchorTo||(it.target&&it.attach?it.target:null);if(oid){const t=by.get(oid);if(ok(t)&&t.id!==it.id&&(t.x!==it.x||t.y!==it.y))return{...it,x:t.x,y:t.y,_anchored:true};}return it;});
+  items=items.map(it=>{const oid=it.anchorTo||(it.target&&it.attach?it.target:null);if(oid){const t=by.get(oid);if(ok(t)&&t.id!==it.id){let x=t.x,y=t.y;if(it._roAnch){_c=_c||arenaCtr(sl);[x,y]=rotPt(x,y,it._roAnch,_c);}if(x!==it.x||y!==it.y)return{...it,x,y,_anchored:true};}}return it;});
   by=new Map(items.map(i=>[i.id,i]));
   return items.map(it=>{
     if(it.type==='tether'){const a=by.get(it.a),b=by.get(it.b);if(!ok(a)||!ok(b)||a.id===b.id)return{...it,_dangling:true};
@@ -937,7 +939,7 @@ function buildSlideSVG(sl,items,o){
   const animOn=!!(sl&&sl.anim);_animT=animOn?(o.live?playT:(o.t||0)):null;
   if(animOn&&!o.live)items=animResolve(items,o.t||0,false,slideSpeed(sl));
   let run='';const flush=()=>{if(run){s+=`<g mask="url(#${P}cl)">${run}</g>`;run='';}};
-  for(const it of (items._done?items:applyFace(applyRotOffs(resolveTargets(items),sl),sl))){if(it.visible===false||(it.auto&&(o.thumb?!it.pinned:!autoShown(it))))continue;const g=itemSVG(it,A,o.live,o.sel&&o.sel.has(it.id));
+  for(const it of (items._done?items:applyFace(resolveTargets(applyRotOffs(items,sl),sl),sl))){if(it.visible===false||(it.auto&&(o.thumb?!it.pinned:!autoShown(it))))continue;const g=itemSVG(it,A,o.live,o.sel&&o.sel.has(it.id));
     if(AOE.has(it.type)&&it.type!=='boss'&&A.clip)run+=g;else{flush();s+=g;}}
   flush();
   if(o.live&&isPull(sl)&&TRK&&TRK.sid===sl.id)s+=playersSVG(trkTime());
@@ -954,7 +956,7 @@ function displayItems(){
   for(const p of peers){if(p.isMe&&p.sameTab)continue;const d=p.presence&&p.presence.drag;if(d&&d.s===curSlide&&d.m&&typeof d.m==='object')Object.assign(ov,d.m);}
   if(Object.keys(ov).length)items=items.map(it=>{const m=ov[it.id];if(!Array.isArray(m))return it;const n={...it,x:+m[0]||it.x,y:+m[1]||it.y};if(m.length>2&&isFinite(m[2]))n.rot=+m[2];return n;});
   if(isAnimSlide())items=animResolve(items,playT,!playing);
-  const out=applyFace(applyRotOffs(resolveTargets(items)));out._done=true;return out;
+  const out=applyFace(resolveTargets(applyRotOffs(items)));out._done=true;return out;
 }
 
 let rq=false;function scheduleRender(){if(rq)return;rq=true;requestAnimationFrame(()=>{rq=false;renderStage();syncInsp();scheduleThumbs();});}
