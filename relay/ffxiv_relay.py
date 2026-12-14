@@ -11,7 +11,10 @@ or HTTP POST (body = one or more lines).
   combat_start line   ->  creates a new slide "Pull #N" in the Pulls section
   cast / effect lines ->  creates a shape at the in-game position, named after the attack
   Footprints plugin   ->  JSON lines with party positions, jobs and debuffs; recorded into the
-                          current pull (boards/<board>/tracks/<pull>) while you are in combat
+                          current pull (boards/<board>/tracks/<pull>) while you are in combat.
+                          It also says which duty you're in: each pull is filed under a fight named
+                          after the duty (made the first time), and the arena centre is worked out
+                          from where the party stands (snapping to (100,100) / (0,0) when close).
 
 Run:   python ffxiv_relay.py
        python ffxiv_relay.py --board savage-p2      (same as #b=savage-p2 on the website)
@@ -77,6 +80,11 @@ class Board:
         self.cur_status = {}      # entityId -> latest debuff list
         self.trk = None           # recording buffer for the current pull
         self.trk_msgs = 0
+        self.zone = None          # (territoryId, "Duty name") from Footprints
+        self.fight = None         # fight doc the current pull belongs to
+        self.arena = None         # current pull slide's arena (dict)
+        self.ctr = [0.0, 0.0, 0]  # running sum of party-average positions this pull
+        self.ctr_set = None       # (cx, cy) last written
         if not args.dry_run:
             f = self._active_fight()
             self.fight_name = (f or {}).get("name", "")
@@ -111,6 +119,25 @@ class Board:
         slides = self._request("GET", self.base + "/slides", read=True) or {}
         return max([int(s.get("pull") or 0) for s in slides.values()
                     if isinstance(s, dict) and s.get("kind") == "pull" and (s.get("fight") or "") == fight] or [0])
+
+    def _fight_for_zone(self):
+        """The fight for the duty you're in: one whose territory matches, else a new one named after
+        the duty. Without zone info (Footprints not running) or with --no-auto-fight: the active fight."""
+        if self.args.no_auto_fight or not self.zone or self.args.dry_run:
+            return None if self.args.dry_run else self._active_fight()
+        tid, name = self.zone
+        fights = self._request("GET", self.base + "/fights", read=True) or {}
+        for f in fights.values():
+            if isinstance(f, dict) and int(num(f.get("territory"), -1)) == tid:
+                return f
+        now = int(time.time() * 1000)
+        order = max([num(f.get("order")) for f in fights.values() if isinstance(f, dict)] or [0]) + 1
+        fid = f"zone-{tid}"
+        f = {"id": fid, "name": name, "order": order, "createdAt": now, "activeAt": now,
+             "territory": tid, "auto": True, "arena": dict(DEFAULT_ARENA, cx=self.args.cx, cy=self.args.cy, radius=self.args.radius)}
+        self._request("PUT", self.base + f"/fights/{fid}", f)
+        print(f"  New fight on the board: {name}")
+        return f
 
     def _active_fight(self):
         """The fight picked on the website ("+ New fight" / "Record new pulls here"): newest activeAt wins."""
@@ -159,12 +186,14 @@ class Board:
     # ---------- pulls ----------
     def start_pull(self, unix_ms):
         with self.lock:
-            fight = None if self.args.dry_run else self._active_fight()
+            fight = self._fight_for_zone()
+            self.fight = fight
             fid = (fight or {}).get("id", "")
             self.fight_name = (fight or {}).get("name", "")
             # numbering restarts for each fight; read from the board so restarting the relay keeps counting
             self.pull_n = (self.pull_n if self.args.dry_run else self._max_existing_pull(fid)) + 1
-            arena = (fight or {}).get("arena") or dict(DEFAULT_ARENA, cx=self.args.cx, cy=self.args.cy, radius=self.args.radius)
+            arena = dict((fight or {}).get("arena") or dict(DEFAULT_ARENA, cx=self.args.cx, cy=self.args.cy, radius=self.args.radius))
+            self.arena, self.ctr, self.ctr_set = arena, [0.0, 0.0, 0], None
             sid = f"pull-{unix_ms}"
             self._flush_track()
             self.slide, self.slide_t0, self.z = sid, unix_ms, 0
@@ -247,6 +276,12 @@ class Board:
             trk = self.trk
             rel = t - self.slide_t0 if trk else -1
             if k == "party":
+                z = msg.get("z")
+                if isinstance(z, list) and len(z) >= 2:
+                    zone = (int(num(z[0])), str(z[1])[:80])
+                    if zone != self.zone:
+                        self.zone = zone
+                        print(f"  Zone: {zone[1]} ({zone[0]})")
                 roster = {}
                 for m in msg.get("m") or []:
                     if isinstance(m, list) and len(m) >= 5:
@@ -268,6 +303,11 @@ class Board:
             elif k == "pos":
                 if not trk or rel < 0 or not msg.get("c"):        # only while a pull is on and we're in combat
                     return
+                pts = [(num(p[1]), num(p[2])) for p in (msg.get("p") or []) if isinstance(p, list) and len(p) >= 4]
+                if pts:
+                    self.ctr[0] += sum(x for x, _ in pts) / len(pts)
+                    self.ctr[1] += sum(y for _, y in pts) / len(pts)
+                    self.ctr[2] += 1
                 for p in msg.get("p") or []:
                     if not isinstance(p, list) or len(p) < 4:
                         continue
@@ -281,6 +321,32 @@ class Board:
                     trk["p"].setdefault(str(eid), []).append([rel, x, y, rot])
             if trk and time.time() - trk["t"] >= TRACK_FLUSH_S:
                 self._flush_track()
+                self._update_centre()
+
+    def _update_centre(self):
+        """Arena centre from where the party has stood this pull (after ~10 s of samples). Arenas
+        nearly always sit on (100,100) or (0,0), so snap there when close; else whole yalms."""
+        if not self.slide or not self.arena or self.ctr[2] < 50:
+            return
+        cx, cy = self.ctr[0] / self.ctr[2], self.ctr[1] / self.ctr[2]
+        for sx, sy in ((100, 100), (0, 0)):
+            if math.hypot(cx - sx, cy - sy) < 8:
+                cx, cy = sx, sy
+                break
+        else:
+            cx, cy = round(cx), round(cy)
+        cur = (num(self.arena.get("cx"), 100), num(self.arena.get("cy"), 100))
+        if self.ctr_set == (cx, cy) or math.hypot(cx - cur[0], cy - cur[1]) < 1:
+            self.ctr_set = (cx, cy)
+            return
+        self.ctr_set = (cx, cy)
+        self.arena = dict(self.arena, cx=cx, cy=cy)
+        self.q.put(("put", f"/slides/{self.slide}/arena", self.arena))
+        f = self.fight
+        if f and (f.get("auto") or not f.get("arena")):          # remember it for the next pulls of this fight
+            f["arena"] = dict(f.get("arena") or self.arena, cx=cx, cy=cy)
+            self.q.put(("put", f"/fights/{f['id']}/arena", f["arena"]))
+        print(f"  Arena centre: ({cx:g}, {cy:g})")
 
     def _flush_track(self):
         trk = self.trk
@@ -337,6 +403,8 @@ def main():
     ap.add_argument("--donut", type=float, default=0.4, help="donut inner radius as a fraction of outer (default 0.4)")
     ap.add_argument("--cx", type=float, default=100); ap.add_argument("--cy", type=float, default=100)
     ap.add_argument("--radius", type=float, default=20, help="arena radius for new pull slides")
+    ap.add_argument("--no-auto-fight", action="store_true",
+                    help="file pulls under the fight picked on the website instead of one per duty")
     ap.add_argument("--dry-run", action="store_true", help="print instead of posting to the board")
     args = ap.parse_args()
     args.types = {t.strip().lower() for t in args.types.split(",") if t.strip()}
