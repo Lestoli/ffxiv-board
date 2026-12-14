@@ -247,7 +247,7 @@ body.mobile .sheetHead::before{content:'';width:44px;height:5px;border-radius:3p
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v68</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v69</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -508,9 +508,15 @@ function trackAdd(T,c){const arr=v=>Array.isArray(v)?v:v&&typeof v==='object'?Ob
     if(P.t.some((t,i)=>i&&t<P.t[i-1])){const ix=P.t.map((_,i)=>i).sort((a,b)=>P.t[a]-P.t[b]);for(const k of['t','x','y','r','hp','tg'])P[k]=ix.map(i=>P[k][i]);}}}
 // Bosses, adds and spawns at time T: a ring the size of their real hitbox, a facing marker, name and HP.
 // Shown from their first sample until a second after their last (so spawns appear and vanish).
-function enemiesSVG(T){if(!TRK||!showEnemies)return'';const ids=Object.keys(TRK.en);if(!ids.length)return'';
+// Helper actors share the boss's name but are never targetable: hide those when a targetable
+// enemy with the same name exists (older recordings have them).
+function enemyHelpers(){const T=TRK;if(T._helpVer===T.maxT)return T._help;const tg=new Set(),out=new Set();
+  for(const[eid,P]of Object.entries(T.en))if(P.tg.some(v=>v))tg.add((T.em[eid]||{}).n);
+  for(const[eid,P]of Object.entries(T.en))if(!P.tg.some(v=>v)&&tg.has((T.em[eid]||{}).n))out.add(eid);
+  T._help=out;T._helpVer=T.maxT;return out;}
+function enemiesSVG(T){if(!TRK||!showEnemies)return'';const ids=Object.keys(TRK.en);if(!ids.length)return'';const helpers=enemyHelpers();
   const f=v=>Math.round(v*1000)/1000;let o='<g pointer-events="none">',labels='';
-  for(const eid of ids){const P=TRK.en[eid],n=P.t.length;if(!n||T<P.t[0]-200||T>P.t[n-1]+1000)continue;
+  for(const eid of ids){if(helpers.has(eid))continue;const P=TRK.en[eid],n=P.t.length;if(!n||T<P.t[0]-200||T>P.t[n-1]+1000)continue;
     const q=trkPos(P,T);if(!q)continue;const[x,y,rd]=q,m=TRK.em[eid]||{},R=Math.max(.5,+m.r||1),a=rd*Math.PI/180;
     let lo=0;while(lo<n-1&&P.t[lo+1]<=T)lo++;const hp=P.hp[lo],tg=P.tg[lo];
     const sx=Math.sin(a),cy=-Math.cos(a),px=-cy,py=sx,op=tg?1:.45,col='#ff5b4a';
