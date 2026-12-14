@@ -235,7 +235,7 @@ body.mobile .sheetHead::before{content:'';width:44px;height:5px;border-radius:3p
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v59</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v60</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -1485,6 +1485,7 @@ function buildInsp(){
       ${(()=>{const sets=its.map(i=>new Set((FIELDS[i.type]||[]).filter(f=>f.t==='num').map(f=>f.k)));const first=(FIELDS[its[0].type]||[]).filter(f=>f.t==='num'&&sets.every(st=>st.has(f.k)));
         return first.length?`<div class="sect"><h2>Shared settings</h2>${first.map(f=>numRow(f.k,f.l,f.step,f.min,f.max,'data-multi')).join('')}<p class="note">Blank = the selected items differ. Typing a value sets it on all of them.</p></div>`:'';})()}
       <div class="btnrow"><button data-act="mHide">Hide all</button><button data-act="mShow">Show all</button><button data-act="mLock">Lock</button><button data-act="mUnlock">Unlock</button></div>
+      <div class="btnrow"><button data-act="mPosLock" title="Can't be dragged or nudged; still turns to face its target">Lock positions</button><button data-act="mPosUnlock">Unlock positions</button></div>
       ${rotBtns('data-multi')}
       <div class="btnrow"><button data-act="dup">Duplicate</button><button data-act="copy">Copy</button><button data-act="del" class="danger">Delete</button><button data-act="deselect">Done</button></div>
       <p class="note">Layers: AoEs draw under waymarks, which draw under players, arrows, pen and text. Drag any selected item to move them together. Ctrl- or Shift-click shapes (or list rows) to add or remove them; Shift-click in a list selects a range.</p></fieldset>`;
@@ -1524,7 +1525,7 @@ function buildInsp(){
         ${aimed?numRow('aimOffset','Aim offset °',1,-180,180)+'<p class="note">Rotation follows the target automatically — move the target and this shape re-aims.</p>':s.target&&s.attach?'<p class="note">This shape follows its target around.</p>':`<p class="note">${ROTATABLE.has(s.type)?'Pick a player and this shape will always aim at them.':'Pick a player and tick “stick” to make this shape follow them.'}</p>`}</div>`:''}
       <div class="sect">${hasColor?colRow('color','Color')+`<div class="swatches">${SWATCHES.map(c=>`<button data-sw="${c}" style="background:${c}" title="${c}"></button>`).join('')}</div>`:''}
         ${numRow('opacity','Opacity',.05,0,1)}${aoe||s.type==='tether'?txtRow('label','Label')+numRow('labelSize','Label size',.1,.3,6):''}
-        <div class="chks">${aoe&&!['tower','boss'].includes(s.type)?chk('stroke','Outline'):''}${chk('visible','Visible')}${chk('locked','Locked')}</div>${s.auto&&isPull(curSlideDoc())?'<div class="btnrow"><button class="pri" data-replaysel title="Replay just this attack">▶ Replay this attack</button></div>':''}${rotBtns('data-k')}</div>
+        <div class="chks">${aoe&&!['tower','boss'].includes(s.type)?chk('stroke','Outline'):''}${chk('visible','Visible')}${chk('locked','Locked')}${s.type!=='tether'?`<label class="chk" title="Can't be dragged or nudged, but still turns to face its target and can be edited here"><input type="checkbox" data-k="posLock" ${s.posLock?'checked':''}>Lock position</label>`:''}</div>${s.auto&&isPull(curSlideDoc())?'<div class="btnrow"><button class="pri" data-replaysel title="Replay just this attack">▶ Replay this attack</button></div>':''}${rotBtns('data-k')}</div>
       <div class="sect btnrow"><button data-act="top" title="Bring to front">⤒ Front</button><button data-act="up">▲</button><button data-act="down">▼</button><button data-act="bottom" title="Send to back">⤓ Back</button>
         <button data-act="dup">Duplicate</button><button data-act="copy">Copy</button><button data-act="del" class="danger">Delete</button><button data-act="deselect">Done</button></div></fieldset>`;
   }
@@ -1674,6 +1675,8 @@ function action(a){
       editPhase=ph.findIndex(p=>p.from===(T>0?T:30));edit('slides',sl.id,{...clone(sl),arenaPhases:ph});setTimeout(()=>{buildInsp();scheduleRender();});toast('Arena change added — edit it below');return;}
     case'mHide':selItems().forEach(it=>it.auto?patchItem(it.id,{pinned:false}):patchItem(it.id,{visible:false}));setTimeout(buildInsp);return;
     case'mShow':selItems().forEach(it=>it.auto?patchItem(it.id,{pinned:true,visible:true}):patchItem(it.id,{visible:true}));setTimeout(buildInsp);return;
+    case'mPosLock':selItems().forEach(it=>it.type!=='tether'&&patchItem(it.id,{posLock:true}));setTimeout(buildInsp);toast('Positions locked');return;
+    case'mPosUnlock':selItems().forEach(it=>patchItem(it.id,{posLock:false}));setTimeout(buildInsp);return;
     case'mLock':selItems().forEach(it=>patchItem(it.id,{locked:true}));setTimeout(buildInsp);return;
     case'mUnlock':selItems().forEach(it=>patchItem(it.id,{locked:false}));setTimeout(buildInsp);return;
     case'mvAdd':{const s1=selItems()[0];if(!s1)return;picking={id:s1.id,field:'move',t:r2(playT)};renderTools();toast(`Click the arena where it should go at ${fmtT(playT*1000)} (Esc to cancel)`);return;}
@@ -1729,7 +1732,7 @@ function hitItems(e){const pt=toWorld(e),on=onArena(pt.x,pt.y),clip=arenaAt(curS
     const it=getDoc('items',g.dataset.id);if(!it)continue;if(clip&&!on&&AOE.has(it.type)&&it.type!=='boss')continue;out.push(it);}
   // players win over shapes under the same spot (stable: keeps top-to-bottom order otherwise)
   return out.filter(it=>it.type==='marker').concat(out.filter(it=>it.type!=='marker'));}
-function itemAtPreferSel(e){const hs=hitItems(e);if(hs[0]&&hs[0].type==='marker')return hs.find(it=>it.type==='marker'&&selIds.includes(it.id))||hs[0];return hs.find(it=>selIds.includes(it.id))||hs[0]||null;}
+function itemAtPreferSel(e){const all=hitItems(e),hs=all.filter(it=>!it.posLock).concat(all.filter(it=>it.posLock));if(hs[0]&&hs[0].type==='marker')return hs.find(it=>it.type==='marker'&&selIds.includes(it.id))||hs[0];return hs.find(it=>selIds.includes(it.id))||hs[0]||null;}
 function itemAt(e){return hitItems(e)[0]||null;}
 svg.addEventListener('pointerdown',e=>{if(!bgAlign||e.button!==0)return;e.stopPropagation();e.preventDefault();
   if(bgAlign.pts.length<2){const p=toWorld(e);bgAlign.pts.push({x:p.x,y:p.y});scheduleRender();if(bgAlign.pts.length===1)toast('Now click a second spot, far from the first (e.g. the south edge)');else bgAlignAsk();}},true);
@@ -1767,7 +1770,7 @@ svg.addEventListener('pointerdown',e=>{
     if(addKey){setSel(selIds.includes(it.id)?selIds.filter(x=>x!==it.id):[...selIds,it.id]);drag=null;return;}
     if(!selIds.includes(it.id))setSel([it.id]);
     const dmap=new Map(displayItems().map(i=>[i.id,i]));
-    const start={};selItems().forEach(s=>{if(!s.locked&&s.type!=='tether'&&!(s.target&&s.attach&&getDoc('items',s.target))&&!(s.anchorTo&&getDoc('items',s.anchorTo))){const dd=dmap.get(s.id)||s;start[s.id]=[dd.x,dd.y];}});
+    const start={};selItems().forEach(s=>{if(!s.locked&&!s.posLock&&s.type!=='tether'&&!(s.target&&s.attach&&getDoc('items',s.target))&&!(s.anchorTo&&getDoc('items',s.anchorTo))){const dd=dmap.get(s.id)||s;start[s.id]=[dd.x,dd.y];}});
     const itd=dmap.get(it.id)||it;
     beginGesture();Object.keys(start).forEach(id=>touch('items',id));
     drag={mode:'move',px:pt.x,py:pt.y,start,ax:itd.x,ay:itd.y,moved:false,anim:isAnimSlide()};
@@ -1900,7 +1903,7 @@ document.addEventListener('keydown',e=>{
   const its=selItems();if(!its.length)return;
   const step=(arenaOf(curSlideDoc()).snap||.5)*(e.shiftKey?5:1);
   const mv={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
-  if(mv){e.preventDefault();its.forEach(it=>{const q=+it.rotOff?rotPt(mv[0],mv[1],-it.rotOff,[0,0]):mv;patchItem(it.id,{x:r2(it.x+q[0]*step),y:r2(it.y+q[1]*step)});});return;}
+  if(mv){e.preventDefault();its.filter(it=>!it.posLock).forEach(it=>{const q=+it.rotOff?rotPt(mv[0],mv[1],-it.rotOff,[0,0]):mv;patchItem(it.id,{x:r2(it.x+q[0]*step),y:r2(it.y+q[1]*step)});});return;}
   if(k==='q'||k==='e'){its.filter(it=>ROTATABLE.has(it.type)).forEach(it=>patchItem(it.id,{rot:normRot((it.rot||0)+(k==='e'?1:-1)*(e.shiftKey?5:15))}));return;}
   if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();deleteSel();return;}
 });
