@@ -18,6 +18,8 @@ Run it on the PC that sends the lines: double-click `relay/start_relay.bat` (Win
 or `python relay/ffxiv_relay.py --help` for options (`--board`, `--types effect`, `--cone 120`, ...).
 
 ### Fights
-On the website use **+ New fight** before starting a new boss: pulls restart at #1 and are grouped under that fight.
+With the Footprints plugin running, each pull is filed under a fight named after the duty you're in (made
+the first time you pull there) and the arena centre is worked out from where the party stands.
+Without it (or with `--no-auto-fight`), use **+ New fight** on the website before starting a new boss: pulls restart at #1 and are grouped under that fight.
 The relay asks the board which fight is recording at every `combat_start`, so you never need to restart it.
 Each fight can store an arena (custom shapes included) that new pulls start with.
