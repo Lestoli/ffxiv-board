@@ -95,12 +95,18 @@ ul.layers li.on{background:#16295a;outline:1px solid #2d5bb0}
 h2{font:600 13px Rajdhani,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:4px 0 8px}
 .stagewrap{position:relative;min-width:0;min-height:0;overflow:hidden;background:radial-gradient(circle at 50% 45%,#0e1a3d 0,#070d1f 70%)}
 #stage{position:absolute;inset:0;width:100%;height:100%;touch-action:none;user-select:none;display:block}
-#castbars{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;pointer-events:none;z-index:3;width:min(340px,70%)}
-#castbars .cb{background:rgba(6,10,24,.78);border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:4px 8px 6px}
-#castbars .cbTop{display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;color:#fff;text-shadow:0 1px 2px #000}
-#castbars .cbSrc{font-size:10.5px;color:#9fb0d0;font-weight:600}
-#castbars .cbBar{height:7px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden;margin-top:3px}
-#castbars .cbFill{height:100%;background:linear-gradient(90deg,#ff8a2b,#ffd166);border-radius:4px}
+#castbars{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:9px;pointer-events:none;z-index:3;width:min(300px,62%)}
+#castbars .cb{position:relative}
+#castbars .cbTop{display:flex;align-items:baseline;gap:6px;font-size:13px;font-weight:700;color:#fff;letter-spacing:.2px;
+  text-shadow:0 0 2px #000,0 0 2px #000,0 1px 3px #000;padding:0 2px 2px}
+#castbars .cbName{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#castbars .cbSrc{font-size:10.5px;font-weight:600;color:#c9b98f}
+#castbars .cbTime{font-size:11.5px;color:#f3e2b0;font-variant-numeric:tabular-nums}
+#castbars .cbBar{position:relative;height:9px;border-radius:5px;background:linear-gradient(#1a1309,#2a1f10);
+  border:1px solid #7a5f2c;box-shadow:0 0 0 1px #000,inset 0 1px 2px rgba(0,0,0,.8);overflow:hidden}
+#castbars .cbFill{position:absolute;left:0;top:0;bottom:0;border-radius:4px;
+  background:linear-gradient(#ffe9a8 0%,#f7c75a 35%,#e08a26 70%,#b9601a 100%);box-shadow:0 0 6px rgba(255,190,90,.55)}
+#castbars .cbFill:after{content:"";position:absolute;right:0;top:0;bottom:0;width:3px;background:#fff8dc;border-radius:2px;box-shadow:0 0 6px #ffd98a}
 #stage .it{cursor:move}
 #stage.t-pen,#stage.t-pen .it,#stage.t-arrowd,#stage.t-arrowd .it,#stage.t-stamp,#stage.t-stamp .it{cursor:crosshair}
 #stage.t-text,#stage.t-text .it{cursor:text}
@@ -241,7 +247,7 @@ body.mobile .sheetHead::before{content:'';width:44px;height:5px;border-radius:3p
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v65</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v66</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -975,15 +981,23 @@ function castbarTime(sl){if(rp)return rp.t;if(trkLive()&&sl.startedAt)return Mat
 // every enemy cast on a pull slide, including single-target ones that have no shape (castOnly items)
 let _castCache={ver:-1,m:new Map()};
 function castItems(sid){if(_castCache.ver!==dataVer){const m=new Map();for(const it of allDocs('items').values()){const ev=it.ev;if(!it.auto||!ev||ev.type!=='cast'||!(+ev.castTime>0))continue;let a=m.get(it.slide);if(!a)m.set(it.slide,a=[]);a.push(it);}_castCache={ver:dataVer,m};}return _castCache.m.get(sid)||[];}
+// When the cast really finished: the same attack's hit from the same caster shortly after the
+// listed cast time (the listed time can be a little off from what the game ends up doing).
+const _castEnd=new Map();
+function castEnd(it,st,ct){if(_castEnd.size>4000)_castEnd.clear();const k=it.id+'|'+dataVer;if(_castEnd.has(k))return _castEnd.get(k);let end=st+ct;
+  for(const o of slideItems(it.slide)){const e=o.ev;if(!e||e.type!=='effect'||e.src!==it.ev.src||String(e.actionId)!==String(it.ev.actionId))continue;
+    const t=relT(o);if(t>=st+ct*.6&&t<=st+ct+2.5){end=t;break;}}
+  _castEnd.set(k,end);return end;}
 function updCastbars(){const el=$('castbars');if(!el)return;const sl=curSlideDoc();
   if(!showCastbars||!sl||!isPull(sl)){if(el.innerHTML)el.innerHTML='';return;}
   const T=castbarTime(sl),seen=new Set(),bars=[];
   for(const it of castItems(sl.id)){const ev=it.ev,ct=+ev.castTime;
-    const st=relT(it),end=st+ct;if(T<st||T>=end)continue;const key=(ev.src||'')+'|'+(ev.actionId||ev.action);if(seen.has(key))continue;seen.add(key);
-    bars.push({name:ev.action||it.name||'?',src:ev.src||'',p:(T-st)/ct,left:end-T,st});}
+    const st=relT(it),end=castEnd(it,st,ct);if(T<st||T>=end)continue;const key=(ev.src||'')+'|'+(ev.actionId||ev.action);if(seen.has(key))continue;seen.add(key);
+    bars.push({name:ev.action||it.name||'?',src:ev.src||'',p:(T-st)/(end-st),left:end-T,st});}
   bars.sort((a,b)=>a.st-b.st);
-  const html=bars.slice(0,4).map(b=>`<div class="cb"><div class="cbTop"><span>${esc(b.name)}</span><span>${b.left.toFixed(1)}s</span></div>`
-    +(b.src?`<div class="cbSrc">${esc(b.src)}</div>`:'')+`<div class="cbBar"><div class="cbFill" style="width:${(Math.min(1,b.p)*100).toFixed(1)}%"></div></div></div>`).join('');
+  const html=bars.slice(0,4).map(b=>`<div class="cb"><div class="cbTop"><span class="cbName">${esc(b.name)}</span>`
+    +(b.src?`<span class="cbSrc">${esc(b.src)}</span>`:'')+`<span class="cbTime">${b.left.toFixed(1)}</span></div>`
+    +`<div class="cbBar"><div class="cbFill" style="width:${(Math.min(1,b.p)*100).toFixed(1)}%"></div></div></div>`).join('');
   if(el.innerHTML!==html)el.innerHTML=html;}
 setInterval(()=>{const sl=curSlideDoc();if(showCastbars&&sl&&isPull(sl)&&!(rp&&rp.playing)&&trkLive())updCastbars();},100);
 
