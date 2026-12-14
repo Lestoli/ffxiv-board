@@ -23,7 +23,7 @@ Run:   python ffxiv_relay.py
 
 Only needs Python 3.8+ (no extra packages).
 """
-import argparse, http.client, json, math, queue, socket, socketserver, ssl, sys, threading, time
+import argparse, http.client, json, math, queue, re, socket, socketserver, ssl, sys, threading, time
 
 TRACK_FLUSH_S = 0.5      # how often recorded movement is posted to the board (live viewers see it this quickly)
 
@@ -81,6 +81,11 @@ class Board:
         self.trk = None           # recording buffer for the current pull
         self.trk_msgs = 0
         self.zone = None          # (territoryId, "Duty name") from Footprints
+        self.enemies = {}         # latest enemy list from Footprints: eid -> (x, y, radius, targetable, name)
+        self.boss = None          # (name, x, y) of the current pull's boss
+        self.me = None            # party centre right now (for picking the nearest boss)
+        self.bbox = None          # [minx, miny, maxx, maxy] of everyone's positions this pull
+        self.last_arena = None    # (fight, slide, arena) of the latest pull, for Overhead
         self.fight = None         # fight doc the current pull belongs to
         self.arena = None         # current pull slide's arena (dict)
         self.ctr = [0.0, 0.0, 0]  # running sum of party-average positions this pull
@@ -120,23 +125,46 @@ class Board:
         return max([int(s.get("pull") or 0) for s in slides.values()
                     if isinstance(s, dict) and s.get("kind") == "pull" and (s.get("fight") or "") == fight] or [0])
 
+    def _pick_boss(self):
+        """The boss being pulled: the targetable enemy with the biggest hitbox (bosses are 4y+,
+        trash much smaller), nearest to you on a tie. None if only small enemies are around."""
+        best = None
+        for eid, (x, y, rad, tg, nm) in self.enemies.items():
+            if not tg or rad < 4:
+                continue
+            key = (round(rad, 1), -math.hypot(x - self.me[0], y - self.me[1]) if self.me else 0)
+            if best is None or key > best[0]:
+                best = (key, nm, x, y)
+        return (best[1], best[2], best[3]) if best else None
+
     def _fight_for_zone(self):
-        """The fight for the duty you're in: one whose territory matches, else a new one named after
-        the duty. Without zone info (Footprints not running) or with --no-auto-fight: the active fight."""
+        """The fight for what you're pulling: per duty AND per boss, so a dungeon with several
+        bosses in one instance (Criterion, Chaotic, normal dungeons) gets one fight per boss.
+        Named "<duty> - <boss>"; pulls with no boss-sized enemy go under "<duty> - Trash".
+        Without zone info (Footprints not running) or with --no-auto-fight: the active fight."""
         if self.args.no_auto_fight or not self.zone or self.args.dry_run:
             return None if self.args.dry_run else self._active_fight()
-        tid, name = self.zone
+        tid, duty = self.zone
+        self.boss = self._pick_boss()
+        boss = self.boss[0] if self.boss else "Trash"
+        slug = re.sub(r"[^a-z0-9]+", "-", boss.lower()).strip("-") or "boss"
+        fid = f"zone-{tid}-{slug}"
         fights = self._request("GET", self.base + "/fights", read=True) or {}
-        for f in fights.values():
-            if isinstance(f, dict) and int(num(f.get("territory"), -1)) == tid:
-                return f
+        if isinstance(fights.get(fid), dict):
+            return fights[fid]
+        # older single-fight-per-duty entries: reuse while there's only ever been one boss here
+        old = fights.get(f"zone-{tid}")
+        if isinstance(old, dict) and not any(k.startswith(f"zone-{tid}-") for k in fights):
+            old = dict(old, id=f"zone-{tid}")
+            return old
         now = int(time.time() * 1000)
         order = max([num(f.get("order")) for f in fights.values() if isinstance(f, dict)] or [0]) + 1
-        fid = f"zone-{tid}"
-        f = {"id": fid, "name": name, "order": order, "createdAt": now, "activeAt": now,
-             "territory": tid, "auto": True, "arena": dict(DEFAULT_ARENA, cx=self.args.cx, cy=self.args.cy, radius=self.args.radius)}
+        cx, cy = (self.boss[1], self.boss[2]) if self.boss else (self.args.cx, self.args.cy)
+        f = {"id": fid, "name": f"{duty} - {boss}", "order": order, "createdAt": now, "activeAt": now,
+             "territory": tid, "boss": boss, "auto": True,
+             "arena": dict(DEFAULT_ARENA, cx=round(cx), cy=round(cy), radius=self.args.radius)}
         self._request("PUT", self.base + f"/fights/{fid}", f)
-        print(f"  New fight on the board: {name}")
+        print(f"  New fight on the board: {f['name']}")
         return f
 
     def _active_fight(self):
@@ -193,7 +221,7 @@ class Board:
             # numbering restarts for each fight; read from the board so restarting the relay keeps counting
             self.pull_n = (self.pull_n if self.args.dry_run else self._max_existing_pull(fid)) + 1
             arena = dict((fight or {}).get("arena") or dict(DEFAULT_ARENA, cx=self.args.cx, cy=self.args.cy, radius=self.args.radius))
-            self.arena, self.ctr, self.ctr_set = arena, [0.0, 0.0, 0], None
+            self.arena, self.ctr, self.ctr_set, self.bbox = arena, [0.0, 0.0, 0], None, None
             sid = f"pull-{unix_ms}"
             self._flush_track()
             self.slide, self.slide_t0, self.z = sid, unix_ms, 0
@@ -206,6 +234,7 @@ class Board:
             if (fight or {}).get("arenaPhases"):
                 slide["arenaPhases"] = fight["arenaPhases"]   # arena changes during the fight (from: seconds)
             self.q.put(("slide", f"/slides/{sid}", slide))
+            self.last_arena = (fight, sid, arena)
             if self.roster:
                 self.q.put(("put", f"/tracks/{sid}/party", self._party_doc()))
         print(f"\n=== {self.fight_name + ' - ' if self.fight_name else ''}Pull #{self.pull_n} started ===")
@@ -304,10 +333,16 @@ class Board:
                 if trk and rel >= 0:
                     trk["s"].append([rel, eid, lst])
             elif k == "pos":
+                pts0 = [(num(p[1]), num(p[2])) for p in (msg.get("p") or []) if isinstance(p, list) and len(p) >= 4]
+                if pts0:
+                    self.me = (sum(x for x, _ in pts0) / len(pts0), sum(y for _, y in pts0) / len(pts0))
                 if not trk or rel < 0 or not msg.get("c"):        # only while a pull is on and we're in combat
                     return
+                for x0, y0 in pts0:
+                    self._extent(x0, y0)
                 pts = [(num(p[1]), num(p[2])) for p in (msg.get("p") or []) if isinstance(p, list) and len(p) >= 4]
                 if pts:
+                    self.me = (sum(x for x, _ in pts) / len(pts), sum(y for _, y in pts) / len(pts))
                     self.ctr[0] += sum(x for x, _ in pts) / len(pts)
                     self.ctr[1] += sum(y for _, y in pts) / len(pts)
                     self.ctr[2] += 1
@@ -324,8 +359,16 @@ class Board:
                     trk["p"].setdefault(str(eid), []).append([rel, x, y, rot])
             elif k == "en":
                 # enemies: bosses, adds, spawns with hitbox radius; recorded like the party
+                cur = {}
+                for e in msg.get("e") or []:
+                    if isinstance(e, list) and len(e) >= 8:
+                        cur[int(num(e[0]))] = (num(e[1]), num(e[2]), num(e[4]), bool(num(e[6])), str(e[7])[:60])
+                self.enemies = cur
                 if not trk or rel < 0 or not msg.get("c"):
                     return
+                for e in msg.get("e") or []:
+                    if isinstance(e, list) and len(e) >= 8 and num(e[4]) >= 4:   # boss-sized: include in arena extent
+                        self._extent(num(e[1]), num(e[2]))
                 for e in msg.get("e") or []:
                     if not isinstance(e, list) or len(e) < 8:
                         continue
@@ -346,30 +389,81 @@ class Board:
                 self._flush_track()
                 self._update_centre()
 
+    def _extent(self, x, y):
+        b = self.bbox
+        self.bbox = [x, y, x, y] if b is None else [min(b[0], x), min(b[1], y), max(b[2], x), max(b[3], y)]
+
     def _update_centre(self):
-        """Arena centre from where the party has stood this pull (after ~10 s of samples). Arenas
-        nearly always sit on (100,100) or (0,0), so snap there when close; else whole yalms."""
-        if not self.slide or not self.arena or self.ctr[2] < 50:
+        """Arena centre and size, once ~10 s of the pull is in.
+        Centre: the middle of everywhere the party (and the boss) has been, which works for arenas
+        at any coordinate; if the boss started the pull within 6y of that, its starting spot is
+        used (bosses usually start dead centre); (100,100) / (0,0) when within 8y of them.
+        Radius: furthest anyone got from the centre, rounded up to 5y (never smaller than 15)."""
+        if not self.slide or not self.arena or self.ctr[2] < 50 or not self.bbox:
             return
-        cx, cy = self.ctr[0] / self.ctr[2], self.ctr[1] / self.ctr[2]
+        b = self.bbox
+        cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+        if self.boss and math.hypot(self.boss[1] - cx, self.boss[2] - cy) < 6:
+            cx, cy = self.boss[1], self.boss[2]
         for sx, sy in ((100, 100), (0, 0)):
             if math.hypot(cx - sx, cy - sy) < 8:
                 cx, cy = sx, sy
                 break
         else:
-            cx, cy = round(cx), round(cy)
-        cur = (num(self.arena.get("cx"), 100), num(self.arena.get("cy"), 100))
-        if self.ctr_set == (cx, cy) or math.hypot(cx - cur[0], cy - cur[1]) < 1:
-            self.ctr_set = (cx, cy)
+            cx, cy = round(cx * 2) / 2, round(cy * 2) / 2
+        far = max(math.hypot(b[0] - cx, b[1] - cy), math.hypot(b[2] - cx, b[3] - cy),
+                  math.hypot(b[0] - cx, b[3] - cy), math.hypot(b[2] - cx, b[1] - cy)) / math.sqrt(2)
+        radius = max(15, math.ceil((far + 1) / 5) * 5)
+        cur = (num(self.arena.get("cx"), 100), num(self.arena.get("cy"), 100), num(self.arena.get("radius"), 20))
+        new = (cx, cy, max(radius, cur[2]) if self.ctr_set else radius)
+        if self.ctr_set == new or (math.hypot(cx - cur[0], cy - cur[1]) < 1 and abs(new[2] - cur[2]) < 1):
+            self.ctr_set = new
             return
-        self.ctr_set = (cx, cy)
-        self.arena = dict(self.arena, cx=cx, cy=cy)
+        self.ctr_set = new
+        self.arena = dict(self.arena, cx=new[0], cy=new[1], radius=new[2])
         self.q.put(("put", f"/slides/{self.slide}/arena", self.arena))
         f = self.fight
         if f and (f.get("auto") or not f.get("arena")):          # remember it for the next pulls of this fight
-            f["arena"] = dict(f.get("arena") or self.arena, cx=cx, cy=cy)
+            f["arena"] = dict(f.get("arena") or self.arena, cx=new[0], cy=new[1], radius=new[2])
             self.q.put(("put", f"/fights/{f['id']}/arena", f["arena"]))
-        print(f"  Arena centre: ({cx:g}, {cy:g})")
+        self.last_arena = (self.fight, self.slide, self.arena)
+        print(f"  Arena: centre ({new[0]:g}, {new[1]:g}), radius {new[2]:g}")
+
+    # ---------- Overhead plugin ----------
+    def arena_info(self):
+        """What Overhead should photograph: the current (or last) pull's arena."""
+        with self.lock:
+            fight, slide, arena = (self.fight, self.slide, self.arena) if self.slide and self.arena else (self.last_arena or (None, None, None))
+            if not arena:
+                return None
+            return {"cx": num(arena.get("cx"), 100), "cy": num(arena.get("cy"), 100), "radius": num(arena.get("radius"), 20),
+                    "fight": (fight or {}).get("id", ""), "name": (fight or {}).get("name", ""), "slide": slide or ""}
+
+    def arena_image(self, body):
+        """Overhead sent a top-down picture: store it and make it the fight's arena picture,
+        lined up by the centre and width it was taken with (so no manual aligning)."""
+        d = json.loads(body)
+        data = str(d.get("data", ""))
+        if not data.startswith("data:image/"):
+            return "no image"
+        with self.lock:
+            fight, slide, arena = (self.fight, self.slide, self.arena) if self.slide and self.arena else (self.last_arena or (None, None, None))
+        iid = "ovh" + str(int(time.time() * 1000))
+        name = str(d.get("name", "Overhead"))[:80]
+        self.q.put(("put", f"/meta/img_{iid}", {"id": "img_" + iid, "data": data, "w": int(num(d.get("w"))), "h": int(num(d.get("h"))), "name": name}))
+        upd = {"img": iid, "imgX": num(d.get("cx")), "imgY": num(d.get("cy")), "imgW": round(2 * num(d.get("half")), 2), "imgRot": 0}
+        if fight:
+            fa = dict(fight.get("arena") or arena or DEFAULT_ARENA, **upd)
+            fight["arena"] = fa
+            self.q.put(("put", f"/fights/{fight['id']}/arena", fa))
+        if slide and arena:
+            na = dict(arena, **upd)
+            with self.lock:
+                if self.slide == slide:
+                    self.arena = na
+            self.q.put(("put", f"/slides/{slide}/arena", na))
+        print(f"  Arena picture from Overhead added to {(fight or {}).get('name', 'the current pull')}")
+        return "ok"
 
     def _flush_track(self):
         trk = self.trk
@@ -455,11 +549,23 @@ def main():
                     if h.lower().startswith("content-length:"):
                         length = int(h.split(":", 1)[1].strip() or 0)
                 body = self.rfile.read(length).decode("utf-8", "replace") if length else ""
-                for ln in body.splitlines():
-                    board.handle(ln)
+                path = first.split(" ")[1] if len(first.split(" ")) > 1 else "/"
+                out, ctype = "ok", "text/plain"
+                try:
+                    if path.startswith("/arena-image"):
+                        out = board.arena_image(body)
+                    elif path.startswith("/arena"):
+                        info = board.arena_info()
+                        out, ctype = json.dumps(info or {}), "application/json"
+                    else:
+                        for ln in body.splitlines():
+                            board.handle(ln)
+                except Exception as e:
+                    out = "error: " + str(e)
+                data = out.encode("utf-8")
                 self.wfile.write(b"HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\n"
-                                 b"Access-Control-Allow-Headers: *\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\n"
-                                 b"Content-Length: 2\r\nConnection: close\r\n\r\nok")
+                                 b"Access-Control-Allow-Headers: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+                                 + f"Content-Type: {ctype}\r\nContent-Length: {len(data)}\r\nConnection: close\r\n\r\n".encode() + data)
                 return
             board.handle(first)
             for raw in self.rfile:
