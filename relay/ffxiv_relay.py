@@ -106,7 +106,7 @@ class Board:
         for attempt in range(3):
             try:
                 if getattr(self, attr) is None:
-                    setattr(self, attr, http.client.HTTPSConnection(DB_HOST, timeout=10, context=ssl.create_default_context()))
+                    setattr(self, attr, http.client.HTTPSConnection(DB_HOST, timeout=60, context=ssl.create_default_context()))
                 conn = getattr(self, attr)
                 data = None if body is None else json.dumps(body, separators=(",", ":"))
                 conn.request(method, path + ".json", body=data, headers={"Content-Type": "application/json"})
@@ -522,7 +522,14 @@ class Board:
             fight, slide, arena = (self.fight, self.slide, self.arena) if self.slide and self.arena else (self.last_arena or (None, None, None))
         iid = "ovh" + str(int(time.time() * 1000))
         name = str(d.get("name", "Overhead"))[:80]
-        self.q.put(("put", f"/meta/img_{iid}", {"id": "img_" + iid, "data": data, "w": int(num(d.get("w"))), "h": int(num(d.get("h"))), "name": name}))
+        # The picture itself is big (1-3 MB): write it straight away, outside the queue, and say how it went.
+        kb = len(data) // 1024
+        ok = self.args.dry_run or self._request("PUT", self.base + f"/meta/img_{iid}",
+                                                {"id": "img_" + iid, "data": data, "w": int(num(d.get("w"))), "h": int(num(d.get("h"))), "name": name}) is not None
+        if not ok:
+            print(f"  ! Couldn't save the Overhead picture to the board ({kb} KB)")
+            return f"couldn't save the picture to the board ({kb} KB) - see the relay window"
+        print(f"  Overhead picture saved to the board ({kb} KB)")
         upd = {"img": iid, "imgX": num(d.get("cx")), "imgY": num(d.get("cy")), "imgW": round(2 * num(d.get("half")), 2), "imgRot": 0}
         # Shape and size measured in game from the arena's walls / floor edge
         a = d.get("arena")
@@ -563,7 +570,16 @@ class Board:
                 if self.slide == slide:
                     self.arena = na
             self.q.put(("put", f"/slides/{slide}/arena", na))
-        print(f"  Arena picture from Overhead added to {(fight or {}).get('name', 'the current pull')}")
+        # every earlier pull of this fight gets it too
+        n = 0
+        if fight and not self.args.dry_run:
+            slides = self._request("GET", self.base + "/slides", read=True) or {}
+            for sid, sl in slides.items():
+                if sid == slide or not isinstance(sl, dict) or sl.get("kind") != "pull" or (sl.get("fight") or "") != fight["id"]:
+                    continue
+                self.q.put(("put", f"/slides/{sid}/arena", dict(sl.get("arena") or arena or DEFAULT_ARENA, **upd)))
+                n += 1
+        print(f"  Arena picture from Overhead added to {(fight or {}).get('name', 'the current pull')}" + (f" and {n} earlier pulls" if n else ""))
         return "ok"
 
     def _flush_track(self):
