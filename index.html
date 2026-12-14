@@ -235,7 +235,7 @@ body.mobile .sheetHead::before{content:'';width:44px;height:5px;border-radius:3p
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v61</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v62</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -745,6 +745,11 @@ function sGroupOf(sl){const g=sl&&sl.sgroup;return g&&(metaDoc('sgroups').list||
 let viewGroup=lsGet('ffxiv-view-group');
 function shownGroup(){const gs=sGroups();if(viewGroup!==null&&(viewGroup===''||gs.some(g=>g.id===viewGroup)))return viewGroup;const c=curSlideDoc();if(c&&!isPull(c)&&sGroupOf(c))return sGroupOf(c);return gs[0]?gs[0].id:'';}
 function setViewGroup(g){viewGroup=g;lsSet('ffxiv-view-group',g);}
+function defGroup(){const d=metaDoc('sgroups').def;return d&&(metaDoc('sgroups').list||{})[d]?d:'';}
+// the slide to open when the board loads: first slide of the default group (else your last group, else the first group)
+function startSlide(){const gs=sGroups(),def=defGroup(),man=slidesManual();
+  const g=def||(viewGroup!==null&&(viewGroup===''||gs.some(x=>x.id===viewGroup))?viewGroup:(gs[0]?gs[0].id:''));
+  const first=man.find(sl=>sGroupOf(sl)===g)||man[0]||slidesSorted()[0];if(def)setViewGroup(def);return first;}
 function setSGroups(fn){const d=clone(metaDoc('sgroups'));d.id='sgroups';d.list=d.list||{};fn(d.list);edit('meta','sgroups',d);}
 function rosterMap(){const m=metaDoc('roster').map;return m&&typeof m==='object'?m:{};}
 function iconMap(){const m=metaDoc('icons').map;return m&&typeof m==='object'?m:{};}
@@ -1039,7 +1044,7 @@ function renderSlides(){
       <div class="dots">${(where[sl.id]||[]).slice(0,6).map(c=>`<i style="background:${c}"></i>`).join('')}</div>
       <div class="cap"><span class="num">${num}</span><span class="tt">${esc(sl.title||'Untitled')}${live?'<span class="live">LIVE</span>':''}</span><button class="more" data-more="${sl.id}" title="Slide actions">⋯</button></div></div>`;};
   const gs=sGroups(),sg=shownGroup(),inG=man.filter(sl=>sGroupOf(sl)===sg),nUng=man.filter(sl=>!sGroupOf(sl)).length;
-  const gopts=gs.map(g=>`<option value="${g.id}"${g.id===sg?' selected':''}>${esc(g.name)} (${man.filter(sl=>sGroupOf(sl)===g.id).length})</option>`).join('')+(nUng||!gs.length||sg===''?`<option value=""${sg===''?' selected':''}>${gs.length?'Ungrouped slides':'All slides'} (${nUng})</option>`:'');
+  const dg=defGroup(),gopts=gs.map(g=>`<option value="${g.id}"${g.id===sg?' selected':''}>${g.id===dg?'★ ':''}${esc(g.name)} (${man.filter(sl=>sGroupOf(sl)===g.id).length})</option>`).join('')+(nUng||!gs.length||sg===''?`<option value=""${sg===''?' selected':''}>${gs.length?'Ungrouped slides':'All slides'} (${nUng})</option>`:'');
   const entries=[{key:'ghead',html:`<div><div class="secHead" style="margin-top:0;border-top:0;padding-top:0">Group<span class="sp"></span>${canWrite?'<button data-newgroup title="Make a new group of slides">+ New group</button>':''}${canWrite&&sg?`<button data-groupmenu="${sg}" title="Group options">⋯</button>`:''}</div>
      <div class="secOpts"><select id="groupSel" style="width:100%">${gopts}</select>${gs.length?'':'<span>Click “+ New group” to sort slides into groups.</span>'}</div></div>`},
     ...inG.map((sl,i)=>({key:sl.id,html:card(sl,i+1)}))];
@@ -1206,13 +1211,15 @@ function newGroupBox(){const n=sGroups().length+1;
   $('gnOk').onclick=ok;$('gnIn').onkeydown=e=>{if(e.key==='Enter')ok();};setTimeout(()=>{$('gnIn').focus();$('gnIn').select();},30);}
 function groupMenu(gid,rect){closeMenu();const g=sGroups().find(x=>x.id===gid);if(!g)return;const n=slidesManual().filter(sl=>sGroupOf(sl)===gid);
   const m=document.createElement('div');m.className='menu';m.id='menu';
-  m.innerHTML=`<button data-m="rename">Rename group</button><button data-m="up">Move group up</button><button data-m="down">Move group down</button><hr><button data-m="ungroup">Delete group (keep its ${n.length} slides)</button><button data-m="del" style="color:#ffb3bb">Delete group & its slides</button>`;
+  const isDef=defGroup()===gid;
+  m.innerHTML=`<button data-m="def">${isDef?'☆ Stop opening this group by default':'★ Open this group by default'}</button><hr><button data-m="rename">Rename group</button><button data-m="up">Move group up</button><button data-m="down">Move group down</button><hr><button data-m="ungroup">Delete group (keep its ${n.length} slides)</button><button data-m="del" style="color:#ffb3bb">Delete group & its slides</button>`;
   document.body.appendChild(m);const x=Math.min(rect.right+4,innerWidth-250),y=Math.min(rect.bottom,innerHeight-m.offsetHeight-8);m.style.left=x+'px';m.style.top=y+'px';
   const swap=dir=>{const gs=sGroups(),i=gs.findIndex(x=>x.id===gid),j=i+dir;if(j<0||j>=gs.length)return;setSGroups(l=>{gs.forEach((x,k)=>{l[x.id]={name:x.name,order:k+1};});l[gid].order=j+1;l[gs[j].id].order=i+1;});};
   m.onclick=e=>{const a=e.target.closest('[data-m]');if(!a)return;closeMenu();
     ({rename:()=>{openModal(`<h2>Rename group</h2><div class="row two"><label>Name</label><input type="text" id="grIn" maxlength="40" value="${esc(g.name)}"></div><div class="btnrow"><button class="pri" id="grOk">Save</button><button data-close>Cancel</button></div>`);
         const ok=()=>{const v=$('grIn').value.trim().slice(0,40);if(v){setSGroups(l=>{l[gid]={...(l[gid]||{}),name:v};});closeModal();}};$('grOk').onclick=ok;$('grIn').onkeydown=e=>{if(e.key==='Enter')ok();};setTimeout(()=>$('grIn').focus(),30);},
       up:()=>swap(-1),down:()=>swap(1),
+      def:()=>{const d={...clone(metaDoc('sgroups')),id:'sgroups',def:isDef?null:gid};edit('meta','sgroups',d);renderSlides();toast(isDef?'No default group':`Everyone opening the board starts in ${g.name}`);},
       ungroup:()=>{n.forEach(sl=>edit('slides',sl.id,{...clone(sl),sgroup:null}));setSGroups(l=>{l[gid]=null;});setViewGroup('');renderSlides();toast(`${g.name} deleted — its slides are in Ungrouped`);},
       del:()=>confirmBox(`Delete “${esc(g.name)}” and its ${n.length} slide${n.length===1?'':'s'} for everyone? You can undo with Ctrl+Z.`,'Delete group',()=>{n.forEach(sl=>{edit('slides',sl.id,null);allSlideItems(sl.id).forEach(it=>edit('items',it.id,null));});setSGroups(l=>{l[gid]=null;});viewGroup=null;lsSet('ffxiv-view-group','');viewGroup=null;
         if(!getDoc('slides',curSlide)){const m2=slidesManual();curSlide=null;if(m2[0])goSlide(m2[0].id);else renderAll();}renderSlides();})})[a.dataset.m]();};}
@@ -2027,7 +2034,9 @@ function onSnap(col){return snap=>{
     slidesKnown=new Set(server.slides.keys());}
   loaded[col]=true;if(!snap.metadata||!snap.metadata.fromCache)clearTimeout(loadTimer),$('banner').classList.toggle('on',!canWrite&&MODE==='shared');
   if(loaded.slides){$('loading').style.display='none';
-    if(!curSlide||!getDoc('slides',curSlide)){const s=slidesSorted();if(s.length){goSlide(s[0].id,true);return;}else if(curSlide){curSlide=null;renderAll();}}
+    if(!curSlide||!getDoc('slides',curSlide)){
+      if(!loaded.meta&&!window._startWait){window._startWait=setTimeout(()=>{loaded.meta=true;if(!curSlide){const f=startSlide();if(f)goSlide(f.id,true);}},1500);}
+      else if(loaded.meta||!slidesSorted().length){const f=startSlide();if(f){goSlide(f.id,true);return;}else if(curSlide){curSlide=null;renderAll();}}}
   }
   if(col==='slides'||col==='fights'||col==='meta'){renderSlides();updSlideSel();}
   if(col==='meta')setTimeout(buildInsp);
