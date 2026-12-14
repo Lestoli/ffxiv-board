@@ -159,7 +159,14 @@ class Board:
             return old
         now = int(time.time() * 1000)
         order = max([num(f.get("order")) for f in fights.values() if isinstance(f, dict)] or [0]) + 1
-        cx, cy = (self.boss[1], self.boss[2]) if self.boss else (self.args.cx, self.args.cy)
+        # first guess until the pull has run a bit: halfway between the boss (far side) and the
+        # party (entrance side), which is usually close to the middle
+        if self.boss and self.me:
+            cx, cy = (self.boss[1] + self.me[0]) / 2, (self.boss[2] + self.me[1]) / 2
+        elif self.boss:
+            cx, cy = self.boss[1], self.boss[2]
+        else:
+            cx, cy = self.args.cx, self.args.cy
         f = {"id": fid, "name": f"{duty} - {boss}", "order": order, "createdAt": now, "activeAt": now,
              "territory": tid, "boss": boss, "auto": True,
              "arena": dict(DEFAULT_ARENA, cx=round(cx), cy=round(cy), radius=self.args.radius)}
@@ -396,15 +403,17 @@ class Board:
     def _update_centre(self):
         """Arena centre and size, once ~10 s of the pull is in.
         Centre: the middle of everywhere the party (and the boss) has been, which works for arenas
-        at any coordinate; if the boss started the pull within 6y of that, its starting spot is
-        used (bosses usually start dead centre); (100,100) / (0,0) when within 8y of them.
+        at any coordinate; the boss's starting X is used when close (bosses start on the centre
+        line, usually towards the far side); (100,100) / (0,0) when within 8y of them.
         Radius: furthest anyone got from the centre, rounded up to 5y (never smaller than 15)."""
         if not self.slide or not self.arena or self.ctr[2] < 50 or not self.bbox:
             return
         b = self.bbox
         cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
-        if self.boss and math.hypot(self.boss[1] - cx, self.boss[2] - cy) < 6:
-            cx, cy = self.boss[1], self.boss[2]
+        # Bosses usually start on the centre line but towards the far side: trust their X (east-west)
+        # when it's close, not their Y.
+        if self.boss and abs(self.boss[1] - cx) < 4:
+            cx = self.boss[1]
         for sx, sy in ((100, 100), (0, 0)):
             if math.hypot(cx - sx, cy - sy) < 8:
                 cx, cy = sx, sy
