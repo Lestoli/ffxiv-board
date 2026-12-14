@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>FFXIV Mechanics Diagrammer</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -165,24 +165,77 @@ ul.layers .ib.act{color:var(--accent)}
 .empty.on{display:flex}
 #loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:13px}
 @media (max-width:1000px){
-  main{grid-template-columns:48px 1fr;grid-template-rows:62vh auto auto;height:auto}
-  html,body{overflow:auto}
-  #tools{grid-row:1}
-  .stagewrap{grid-column:2;grid-row:1}
-  #leftCols{grid-column:1/3;grid-row:2;flex-direction:column}
-  #slidesPane,#pullsPane{width:auto}
-  #slideList{flex-direction:row;overflow-x:auto}
-  .sl{width:120px;flex:none}
-  aside.right{grid-column:1/3;grid-row:3;border-left:0;flex-direction:column}
-  #slidePane,#itemPane{width:auto}
-  #itemPane{position:static;border:0;box-shadow:none}
-  header{overflow-x:auto}
+  body:not(.mobile) main{grid-template-columns:48px 1fr;grid-template-rows:62vh auto auto;height:auto}
+  body:not(.mobile) html,body{overflow:auto}
+  body:not(.mobile) #tools{grid-row:1}
+  body:not(.mobile) .stagewrap{grid-column:2;grid-row:1}
+  body:not(.mobile) #leftCols{grid-column:1/3;grid-row:2;flex-direction:column}
+  body:not(.mobile) #slidesPane,#pullsPane{width:auto}
+  body:not(.mobile) #slideList{flex-direction:row;overflow-x:auto}
+  body:not(.mobile) .sl{width:120px;flex:none}
+  body:not(.mobile) aside.right{grid-column:1/3;grid-row:3;border-left:0;flex-direction:column}
+  body:not(.mobile) #slidePane,#itemPane{width:auto}
+  body:not(.mobile) #itemPane{position:static;border:0;box-shadow:none}
+  body:not(.mobile) header{overflow-x:auto}
 }
+/* ---------- phone layout: full-screen arena, bottom tabs, panels as sheets ---------- */
+#mtabs,#mnav{display:none}
+body.mobile{--tabs:calc(56px + env(safe-area-inset-bottom))}
+body.mobile header{height:46px;padding:0 8px;gap:6px;overflow:hidden}
+body.mobile header h1{font-size:15px;margin:0}
+body.mobile #ver,body.mobile #jsonBtn,body.mobile .status{display:none}
+body.mobile header button{padding:5px 9px}
+body.mobile .av{width:24px;height:24px;font-size:10px}
+body.mobile main{display:block;height:auto}
+body.mobile .stagewrap{position:fixed;left:0;right:0;top:46px;bottom:var(--tabs)}
+body.mobile input,body.mobile select,body.mobile textarea{font-size:16px}
+body.mobile .readout{display:none}
+body.mobile .zoom{top:52px;bottom:auto;right:8px}
+body.mobile .zoom #zIn,body.mobile .zoom #zOut{display:none}
+body.mobile .tl{bottom:8px;width:calc(100% - 12px);min-width:0;flex-wrap:wrap;justify-content:center}
+body.mobile #toolopts{top:52px;max-width:calc(100% - 16px);overflow-x:auto;white-space:nowrap}
+body.mobile .banner{top:52px;max-width:calc(100% - 90px)}
+body.mobile .modal{padding:8px;align-items:flex-end}
+body.mobile .modal .box{max-height:88vh;border-radius:14px 14px 10px 10px}
+#mnav{position:absolute;top:8px;left:50%;transform:translateX(-50%);align-items:center;gap:6px;background:rgba(13,22,48,.92);border:1px solid #2d5bb0;border-radius:12px;padding:3px;max-width:calc(100% - 16px);z-index:3}
+body.mobile #mnav{display:flex}
+#mnav button{width:38px;height:34px;padding:0;font-size:20px;line-height:1}
+#mTitle{font:600 13px Inter;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52vw;text-align:center}
+#mtabs{position:fixed;left:0;right:0;bottom:0;height:var(--tabs);padding-bottom:env(safe-area-inset-bottom);background:var(--panel);border-top:1px solid var(--line);z-index:41}
+body.mobile #mtabs{display:flex}
+#mtabs button{flex:1;border:0;border-radius:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;color:var(--dim);position:relative}
+#mtabs button .ic{font-size:19px;line-height:1}
+#mtabs button.on{color:var(--accent);background:#0f1d42}
+#mtabs button .badge{position:absolute;top:6px;left:calc(50% + 8px);min-width:16px;height:16px;border-radius:8px;background:var(--accent);color:#04101f;font:700 10px/16px Inter;padding:0 4px;display:none}
+#mtabs button .badge.on{display:block}
+body.mobile #leftCols,body.mobile #tools,body.mobile #insp{position:fixed !important;left:0;right:0;bottom:var(--tabs);height:60vh;z-index:40;background:var(--panel);border:0;border-top:1px solid #2d5bb0;border-radius:14px 14px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.55);display:none;overflow:hidden}
+body.mobile[data-sheet=slides] #leftCols,body.mobile[data-sheet=pulls] #leftCols{display:flex;flex-direction:column}
+body.mobile[data-sheet=slides] #pullsPane{display:none}
+body.mobile[data-sheet=pulls] #slidesPane{display:none}
+body.mobile[data-sheet=pulls] #pullsPane{display:flex !important}
+body.mobile #slidesPane,body.mobile #pullsPane{width:auto;flex:1;border-right:0;min-height:0;background:transparent}
+body.mobile #showPulls,body.mobile #hidePulls{display:none !important}
+body.mobile #slideList,body.mobile #pullList{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));align-content:start;gap:10px}
+body.mobile #slideList>:not(.sl),body.mobile #pullList>:not(.sl){grid-column:1/-1}
+body.mobile .sl{width:auto}
+body.mobile .sl .more{font-size:18px;padding:2px 10px}
+body.mobile[data-sheet=tools] #tools{display:flex;flex-direction:row;flex-wrap:wrap;height:auto;max-height:50vh;padding:14px 10px;gap:6px;align-content:flex-start;justify-content:center;overflow-y:auto}
+body.mobile #tools button{width:50px;height:46px}
+body.mobile #tools svg{width:24px;height:24px}
+body.mobile #tools .div{display:none}
+body.mobile[data-sheet=details] #insp{display:block;overflow-y:auto;-webkit-overflow-scrolling:touch}
+body.mobile #insp #slidePane{width:auto}
+body.mobile #insp.item #slidePane{display:none}
+body.mobile #itemPane{position:static;width:auto;border:0;box-shadow:none;animation:none}
+body.mobile #slSelBar{bottom:0}
+.sheetHead{display:none}
+body.mobile .sheetHead{display:flex;align-items:center;justify-content:center;height:22px;flex:none;cursor:pointer}
+body.mobile .sheetHead::before{content:'';width:44px;height:5px;border-radius:3px;background:#2d5bb0}
 </style>
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v57</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v58</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -193,7 +246,7 @@ ul.layers .ib.act{color:var(--accent)}
 </header>
 <main>
   <div id="tools"></div>
-  <div id="leftCols" style="position:relative">
+  <div id="leftCols" style="position:relative"><div class="sheetHead" data-closesheet></div>
   <div id="slidesPane">
     <h2 class="colHead">Slides<span class="sp"></span><button id="showPulls" title="Show the Pulls column"></button></h2>
     <div id="slideList"></div>
@@ -212,12 +265,19 @@ ul.layers .ib.act{color:var(--accent)}
     <div class="readout" id="readout">—</div>
     <div class="tl" id="timeline"></div>
     <div class="tl" id="pullbar"></div>
+    <div id="mnav"><button id="mPrev" title="Previous slide">‹</button><span id="mTitle"></span><button id="mNext" title="Next slide">›</button></div>
     <div class="zoom"><button id="zOut" title="Zoom out">−</button><span id="zPct">100%</span><button id="zIn" title="Zoom in">+</button><button id="zFit" title="Fit arena">Fit</button></div>
     <div class="empty" id="empty"><div>This board has no slides yet.</div><button class="pri" id="emptyAdd">Create the first slide</button></div>
     <div id="loading">Loading board…</div>
   </div>
-  <aside class="right" id="insp"><div id="itemPane"></div><div id="slidePane"></div></aside>
+  <aside class="right" id="insp"><div class="sheetHead" data-closesheet></div><div id="itemPane"></div><div id="slidePane"></div></aside>
 </main>
+<nav id="mtabs">
+  <button data-sheet="slides"><span class="ic">▤</span>Slides</button>
+  <button data-sheet="pulls"><span class="ic">⏱</span>Pulls</button>
+  <button data-sheet="tools" id="mtTools"><span class="ic">✎</span>Draw</button>
+  <button data-sheet="details"><span class="ic">☰</span>Details<span class="badge" id="mtBadge"></span></button>
+</nav>
 <div class="modal" id="modal"><div class="box" id="modalBox"></div></div>
 <div class="toast" id="toast"></div>
 
@@ -896,6 +956,7 @@ let rq=false;function scheduleRender(){if(rq)return;rq=true;requestAnimationFram
 function renderStage(){
   const svg=$('stage'),sl=curSlideDoc();
   if(sl&&isPull(sl)){if(!TRK||TRK.sid!==sl.id)trackLoad(sl.id);}else if(TRK)trackStop();
+  if(document.body.classList.contains('mobile'))updMobileBar();
   if(onlyShownList&&sl){const sig=curSlide+'|'+slideItems(curSlide).filter(i=>i.auto?i.pinned:i.visible!==false).map(i=>i.id).join(',');if(sig!==renderStage._vis){const first=renderStage._vis===undefined;renderStage._vis=sig;if(!first)setTimeout(buildInsp);}}
   $('empty').classList.toggle('on',MODE!=='loading'&&loaded.slides&&!slidesSorted().length);
   if(!sl){svg.innerHTML='';svg._layers=null;return;}
@@ -1676,10 +1737,10 @@ svg.addEventListener('pointerdown',e=>{
   if(!curSlide)return;closeMenu();
   const pt=toWorld(e);
   if(textEd.open)closeTextEd(false);
-  if(e.button===1||spaceDown||tool==='hand'||(e.button===2)){e.preventDefault();drag={mode:'pan',sx:e.clientX,sy:e.clientY,vx:view.x,vy:view.y};svg.setPointerCapture(e.pointerId);svg.classList.add('panning');stopFollow();return;}
+  if(e.button===1||spaceDown||tool==='hand'||(e.button===2)){e.preventDefault();drag={mode:'pan',sx:e.clientX,sy:e.clientY,vx:view.x,vy:view.y};capPtr(e);svg.classList.add('panning');stopFollow();return;}
   if(e.button!==0)return;
-  if(!canWrite){const it=itemAt(e);setSel(it?[it.id]:[]);if(!it){drag={mode:'pan',sx:e.clientX,sy:e.clientY,vx:view.x,vy:view.y};svg.setPointerCapture(e.pointerId);}return;}
-  svg.setPointerCapture(e.pointerId);
+  if(!canWrite){const it=itemAt(e);setSel(it?[it.id]:[]);if(!it){drag={mode:'pan',sx:e.clientX,sy:e.clientY,vx:view.x,vy:view.y};capPtr(e);}return;}
+  capPtr(e);
   if(picking&&picking.field==='move'){const pk=picking;picking=null;renderTools();const d=getDoc('items',pk.id);if(d){const x=snap(pt.x),y=snap(pt.y);
       const disp=displayItems().find(i=>i.id===d.id)||d;const base=(d.keys||[]).length?clone(d):{...clone(d),keys:[{t:0,x:disp.x,y:disp.y}]};
       edit('items',d.id,withKey(base,Math.max(.01,pk.t),x,y));setSel([d.id]);toast(`Moves at ${fmtT(pk.t*1000)} to (${x}, ${y})`);}return;}
@@ -1711,6 +1772,7 @@ svg.addEventListener('pointerdown',e=>{
     drag={mode:'move',px:pt.x,py:pt.y,start,ax:itd.x,ay:itd.y,moved:false,anim:isAnimSlide()};
   } else {
     if(!addKey&&selIds.length)setSel([]);
+    if(isMobile()&&e.pointerType==='touch'){drag={mode:'pan',sx:e.clientX,sy:e.clientY,vx:view.x,vy:view.y};capPtr(e);stopFollow();return;}
     preview={kind:'box',x0:pt.x,y0:pt.y,x1:pt.x,y1:pt.y};drag={mode:'box',add:addKey};
   }
 });
@@ -1744,6 +1806,7 @@ svg.addEventListener('pointermove',e=>{
   if(drag.mode==='rot'){const it=getDoc('items',drag.id);if(!it)return;const off=+it.rotOff||0,dp=off?rotPt(it.x,it.y,off,arenaCtr()):[it.x,it.y];let a=Math.atan2(pt.x-dp[0],-(pt.y-dp[1]))*180/Math.PI;a=e.shiftKey?Math.round(a/15)*15:Math.round(a);a-=off;
     local.items.set(it.id,{...clone(it),rot:normRot(a)});drag.moved=true;sendPresence({drag:{s:curSlide,m:{[it.id]:[it.x,it.y,normRot(a)]}}});scheduleRender();return;}
 });
+function capPtr(e){try{svg.setPointerCapture(e.pointerId);}catch(_){}}
 function endDrag(e){
   if(!drag)return;const d=drag;drag=null;svg.classList.remove('panning');
   if(d.mode==='pen'&&preview){
@@ -1843,6 +1906,41 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('keyup',e=>{if(e.code==='Space'){spaceDown=false;svg.classList.remove('panning');}});
 window.addEventListener('blur',()=>{spaceDown=false;svg.classList.remove('panning');});
 window.addEventListener('resize',()=>scheduleRender());
+// ---------- phone layout ----------
+const MOBILE_MQ=matchMedia('(max-width:820px), (pointer:coarse) and (max-width:1100px)');
+const isMobile=()=>document.body.classList.contains('mobile');
+function applyMobile(){document.body.classList.toggle('mobile',MOBILE_MQ.matches);if(!MOBILE_MQ.matches)setSheet('');updMobileBar();scheduleRender();}
+MOBILE_MQ.addEventListener?MOBILE_MQ.addEventListener('change',applyMobile):MOBILE_MQ.addListener(applyMobile);
+function setSheet(s,toggle){const cur=document.body.dataset.sheet||'';if(toggle&&s===cur)s='';document.body.dataset.sheet=s||'';
+  document.querySelectorAll('#mtabs [data-sheet]').forEach(b=>b.classList.toggle('on',b.dataset.sheet===s));if(s==='details')buildInsp();}
+$('mtabs').addEventListener('click',e=>{const b=e.target.closest('[data-sheet]');if(b)setSheet(b.dataset.sheet,true);});
+document.addEventListener('click',e=>{if(e.target.closest('[data-closesheet]'))setSheet('');});
+// picking a slide or a tool closes its sheet so the arena is visible again
+$('leftCols').addEventListener('click',e=>{if(!isMobile())return;const c=e.target.closest('[data-slide]');if(c&&!e.target.closest('[data-more],button,input,select')&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey)setTimeout(()=>setSheet(''),60);});
+$('tools').addEventListener('click',e=>{if(isMobile()&&e.target.closest('button'))setTimeout(()=>setSheet(''),60);});
+// touching the arena while a list sheet is open closes it
+svg.addEventListener('pointerdown',()=>{if(isMobile()&&['slides','pulls','tools'].includes(document.body.dataset.sheet))setSheet('');},true);
+function navList(){const cur=curSlideDoc(),sel=cur&&isPull(cur)?'#pullList [data-slide]':'#slideList [data-slide]';return[...document.querySelectorAll(sel)].map(e=>e.dataset.slide);}
+function stepSlide(d){const L=navList(),i=L.indexOf(curSlide);if(!L.length)return;const n=L[Math.max(0,Math.min(L.length-1,(i<0?0:i+d)))];if(n&&n!==curSlide)goSlide(n);}
+$('mPrev').onclick=()=>stepSlide(-1);$('mNext').onclick=()=>stepSlide(1);
+function updMobileBar(){if(!isMobile())return;const sl=curSlideDoc(),L=navList(),i=L.indexOf(curSlide);
+  $('mTitle').textContent=sl?(sl.title||'Slide')+(L.length>1&&i>=0?` · ${i+1}/${L.length}`:''):'';$('mPrev').disabled=i<=0;$('mNext').disabled=i<0||i>=L.length-1;
+  const n=selIds.length;$('mtBadge').textContent=n;$('mtBadge').classList.toggle('on',n>0);$('mtTools').style.display=canWrite?'':'none';}
+// two-finger pinch to zoom and pan (one finger keeps doing what it did)
+const _touches=new Map();let _pinch=null;
+function _pinchStart(){const[a,b]=[..._touches.values()],r=svg.getBoundingClientRect(),m=svg.getScreenCTM();if(!m)return;
+  _pinch={d0:Math.hypot(a.x-b.x,a.y-b.y)||1,mx0:(a.x+b.x)/2,my0:(a.y+b.y)/2,v0:{...view},a0:m.a,cx:r.left+r.width/2,cy:r.top+r.height/2};}
+svg.addEventListener('pointerdown',e=>{if(e.pointerType!=='touch')return;_touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(_touches.size===2){if(drag){if(['move','rot','tw'].includes(drag.mode))endDrag(e);else{drag=null;preview=null;svg.classList.remove('panning');}}
+    stopFollow();_pinchStart();e.stopImmediatePropagation();e.preventDefault();}
+  else if(_touches.size>2)e.stopImmediatePropagation();},true);
+svg.addEventListener('pointermove',e=>{if(!_touches.has(e.pointerId))return;_touches.get(e.pointerId).x=e.clientX;_touches.get(e.pointerId).y=e.clientY;
+  if(!_pinch||_touches.size<2)return;e.stopImmediatePropagation();const[a,b]=[..._touches.values()],P=_pinch;
+  const d=Math.hypot(a.x-b.x,a.y-b.y)||1,mx=(a.x+b.x)/2,my=(a.y+b.y)/2,h=clamp(P.v0.h*P.d0/d,2,300),a1=P.a0*P.v0.h/h;
+  const wx=P.v0.x+(P.mx0-P.cx)/P.a0,wy=P.v0.y+(P.my0-P.cy)/P.a0;view.x=wx-(mx-P.cx)/a1;view.y=wy-(my-P.cy)/a1;view.h=h;sendView();scheduleRender();},true);
+const _touchEnd=e=>{if(!_touches.has(e.pointerId))return;_touches.delete(e.pointerId);if(_pinch){e.stopImmediatePropagation();if(_touches.size<2)_pinch=null;}};
+svg.addEventListener('pointerup',_touchEnd,true);svg.addEventListener('pointercancel',_touchEnd,true);
+applyMobile();
 
 // ================= modals / export =================
 function openModal(html){$('modalBox').innerHTML=html;$('modal').classList.add('on');}
