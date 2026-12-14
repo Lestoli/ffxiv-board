@@ -95,6 +95,12 @@ ul.layers li.on{background:#16295a;outline:1px solid #2d5bb0}
 h2{font:600 13px Rajdhani,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:4px 0 8px}
 .stagewrap{position:relative;min-width:0;min-height:0;overflow:hidden;background:radial-gradient(circle at 50% 45%,#0e1a3d 0,#070d1f 70%)}
 #stage{position:absolute;inset:0;width:100%;height:100%;touch-action:none;user-select:none;display:block}
+#castbars{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;pointer-events:none;z-index:3;width:min(340px,70%)}
+#castbars .cb{background:rgba(6,10,24,.78);border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:4px 8px 6px}
+#castbars .cbTop{display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;color:#fff;text-shadow:0 1px 2px #000}
+#castbars .cbSrc{font-size:10.5px;color:#9fb0d0;font-weight:600}
+#castbars .cbBar{height:7px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden;margin-top:3px}
+#castbars .cbFill{height:100%;background:linear-gradient(90deg,#ff8a2b,#ffd166);border-radius:4px}
 #stage .it{cursor:move}
 #stage.t-pen,#stage.t-pen .it,#stage.t-arrowd,#stage.t-arrowd .it,#stage.t-stamp,#stage.t-stamp .it{cursor:crosshair}
 #stage.t-text,#stage.t-text .it{cursor:text}
@@ -235,7 +241,7 @@ body.mobile .sheetHead::before{content:'';width:44px;height:5px;border-radius:3p
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v64</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v65</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -259,6 +265,7 @@ body.mobile .sheetHead::before{content:'';width:44px;height:5px;border-radius:3p
   </div>
   <div class="stagewrap" id="wrap">
     <svg id="stage" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="castbars"></div>
     <textarea id="textEd" rows="1" spellcheck="false"></textarea>
     <div id="toolopts"></div>
     <div class="banner" id="banner"></div>
@@ -475,7 +482,7 @@ setInterval(()=>{const now=Date.now(),lim=showSecs*1000+250;let act=false;for(co
 // pull replay: rp={t:seconds into the pull, playing, speed}
 let rp=null,_rpTs=0;
 // TRK = recording of the pull being viewed: party roster, positions over time, debuff changes over time
-let TRK=null,showPlayers=lsGet('ffxiv-show-players')!=='0',showPlayerNames=lsGet('ffxiv-player-names')!=='0';
+let TRK=null,showCastbars=lsGet('ffxiv-show-castbars')!=='0',showPlayers=lsGet('ffxiv-show-players')!=='0',showPlayerNames=lsGet('ffxiv-player-names')!=='0';
 function trackLoad(sid){if(TRK&&TRK.sid===sid)return;trackStop();if(!window._fbBase)return;
   const T={sid,party:{},pos:{},st:{},maxT:0,lastRecv:0,seen:new Set()};TRK=T;
   const rc=_fbBase.child('tracks/'+sid+'/c'),rpy=_fbBase.child('tracks/'+sid+'/party');
@@ -556,7 +563,7 @@ function hideMap(){const m=metaDoc('filters').hide;return m&&typeof m==='object'
 function srcHidden(name,isPlayer){const m=hideMap();if(isPlayer)return m[PLAYER_SRC]!==false;if(name in m)return !!m[name];return PET_SOURCES.includes(name);}
 function autoHidden(it){if(!it.auto||showHiddenSrc)return false;const s0=srcOf(it);return srcHidden(s0.name,s0.isPlayer);}
 let _bySlide={ver:-1,map:new Map()};
-function slideItems(sid){if(_bySlide.ver!==dataVer){const m=new Map();for(const it of allDocs('items').values()){if(autoHidden(it))continue;let a=m.get(it.slide);if(!a){a=[];m.set(it.slide,a);}a.push(it);}for(const a of m.values())a.sort((a,b)=>(TIER(a.type)-TIER(b.type))||((a.z||0)-(b.z||0))||(a.id<b.id?-1:1));_bySlide={ver:dataVer,map:m};}return(_bySlide.map.get(sid)||[]).slice();}
+function slideItems(sid){if(_bySlide.ver!==dataVer){const m=new Map();for(const it of allDocs('items').values()){if(autoHidden(it)||it.castOnly)continue;let a=m.get(it.slide);if(!a){a=[];m.set(it.slide,a);}a.push(it);}for(const a of m.values())a.sort((a,b)=>(TIER(a.type)-TIER(b.type))||((a.z||0)-(b.z||0))||(a.id<b.id?-1:1));_bySlide={ver:dataVer,map:m};}return(_bySlide.map.get(sid)||[]).slice();}
 function allSlideItems(sid){return[...allDocs('items').values()].filter(i=>i.slide===sid);} // includes hidden attacks (for deleting)
 function curSlideDoc(){return curSlide?getDoc('slides',curSlide):null;}
 // sane limits so a typo (e.g. 800) can't build a gigantic canvas
@@ -963,6 +970,23 @@ function displayItems(){
   const out=applyFace(resolveTargets(applyRotOffs(items)));out._done=true;return out;
 }
 
+// Enemy cast bars at the moment being shown (replay playhead, live recording, or last time looked at)
+function castbarTime(sl){if(rp)return rp.t;if(trkLive()&&sl.startedAt)return Math.max(0,(Date.now()-sl.startedAt)/1000);return pullViewT;}
+// every enemy cast on a pull slide, including single-target ones that have no shape (castOnly items)
+let _castCache={ver:-1,m:new Map()};
+function castItems(sid){if(_castCache.ver!==dataVer){const m=new Map();for(const it of allDocs('items').values()){const ev=it.ev;if(!it.auto||!ev||ev.type!=='cast'||!(+ev.castTime>0))continue;let a=m.get(it.slide);if(!a)m.set(it.slide,a=[]);a.push(it);}_castCache={ver:dataVer,m};}return _castCache.m.get(sid)||[];}
+function updCastbars(){const el=$('castbars');if(!el)return;const sl=curSlideDoc();
+  if(!showCastbars||!sl||!isPull(sl)){if(el.innerHTML)el.innerHTML='';return;}
+  const T=castbarTime(sl),seen=new Set(),bars=[];
+  for(const it of castItems(sl.id)){const ev=it.ev,ct=+ev.castTime;
+    const st=relT(it),end=st+ct;if(T<st||T>=end)continue;const key=(ev.src||'')+'|'+(ev.actionId||ev.action);if(seen.has(key))continue;seen.add(key);
+    bars.push({name:ev.action||it.name||'?',src:ev.src||'',p:(T-st)/ct,left:end-T,st});}
+  bars.sort((a,b)=>a.st-b.st);
+  const html=bars.slice(0,4).map(b=>`<div class="cb"><div class="cbTop"><span>${esc(b.name)}</span><span>${b.left.toFixed(1)}s</span></div>`
+    +(b.src?`<div class="cbSrc">${esc(b.src)}</div>`:'')+`<div class="cbBar"><div class="cbFill" style="width:${(Math.min(1,b.p)*100).toFixed(1)}%"></div></div></div>`).join('');
+  if(el.innerHTML!==html)el.innerHTML=html;}
+setInterval(()=>{const sl=curSlideDoc();if(showCastbars&&sl&&isPull(sl)&&!(rp&&rp.playing)&&trkLive())updCastbars();},100);
+
 let rq=false;function scheduleRender(){if(rq)return;rq=true;requestAnimationFrame(()=>{rq=false;renderStage();syncInsp();scheduleThumbs();});}
 function renderStage(){
   const svg=$('stage'),sl=curSlideDoc();
@@ -970,6 +994,7 @@ function renderStage(){
   if(document.body.classList.contains('mobile'))updMobileBar();
   if(onlyShownList&&sl){const sig=curSlide+'|'+slideItems(curSlide).filter(i=>i.auto?i.pinned:i.visible!==false).map(i=>i.id).join(',');if(sig!==renderStage._vis){const first=renderStage._vis===undefined;renderStage._vis=sig;if(!first)setTimeout(buildInsp);}}
   $('empty').classList.toggle('on',MODE!=='loading'&&loaded.slides&&!slidesSorted().length);
+  updCastbars();
   if(!sl){svg.innerHTML='';svg._layers=null;return;}
   const A=arenaOf(sl),k=vk();
   svg.setAttribute('viewBox',`${view.x-view.h} ${view.y-view.h} ${2*view.h} ${2*view.h}`);
@@ -1065,6 +1090,7 @@ function renderSlides(){
        ${fs.length?(rec?'<span style="color:#ff8a8a">● Recording new pulls into this fight</span>':(sf&&canWrite?`<button data-recfight="${sf}" style="padding:3px 8px">Record new pulls into this fight</button>`:'')):'<span>Click “+ New fight” to group pulls by fight.</span>'}
        <label class="chk"><input type="checkbox" id="pFollow" ${followPulls?'checked':''}>Jump to new pulls</label>
        <label class="chk" title="Party positions and debuffs recorded by the Footprints plugin"><input type="checkbox" id="pPlayers" ${showPlayers?'checked':''}>Show players &amp; debuffs</label>
+       <label class="chk" title="The enemies' cast bars, as they were at this moment of the pull"><input type="checkbox" id="pCastbars" ${showCastbars?'checked':''}>Show cast bars</label>
        ${showPlayers?`<label class="chk" style="margin-left:18px"><input type="checkbox" id="pNames" ${showPlayerNames?'checked':''}>Names</label>`:''}
        <div style="display:flex;gap:6px;flex-wrap:wrap"><button data-srcfilter style="padding:3px 8px">Hide attacks from…</button><button data-pullstyle style="padding:3px 8px">Attack colors…</button></div>
        <label>Show attacks for <input type="number" id="pSecs" min="0.5" max="60" step="0.5" value="${showSecs}"> s</label>
@@ -1249,6 +1275,7 @@ $('leftCols').addEventListener('click',e=>{
 });
 $('leftCols').addEventListener('change',e=>{
   if(e.target.id==='pFollow'){followPulls=e.target.checked;lsSet('ffxiv-pull-follow',followPulls?'1':'0');}
+  if(e.target.id==='pCastbars'){showCastbars=e.target.checked;lsSet('ffxiv-show-castbars',showCastbars?'1':'0');updCastbars();}
   if(e.target.id==='pPlayers'){showPlayers=e.target.checked;lsSet('ffxiv-show-players',showPlayers?'1':'0');renderSlides();scheduleRender();}
   if(e.target.id==='pNames'){showPlayerNames=e.target.checked;lsSet('ffxiv-player-names',showPlayerNames?'1':'0');scheduleRender();}
   if(e.target.id==='fightSel'){viewFight=e.target.value;renderSlides();const fp=pullsOf(viewFight);if(fp[0]&&isPull(curSlideDoc()))goSlide(fp[0].id);}

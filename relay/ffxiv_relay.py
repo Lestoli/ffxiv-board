@@ -244,6 +244,9 @@ class Board:
         elif shape in CROSS:
             it.update(type="cross", length=r2(max(length, 0.5)), width=r2(width if width > 0 else 4),
                       rot=heading_to_rot(head))
+        elif typ == "cast" and len(f) > 20 and num(f[20]) > 0:
+            # no area (single target, e.g. a tankbuster): nothing to draw, but keep it for the cast bars
+            it.update(type="circle", radius=0.5, castOnly=True, visible=False)
         else:
             print(f"  · {typ:6} {name}  (shape {shape}: single-target / no area, skipped)")
             return
@@ -252,7 +255,7 @@ class Board:
             self.z += 1
             self.seq += 1
             iid = f"a{unix_ms}_{self.seq}"
-            it.update(id=iid, slide=self.slide, z=self.z, name=name, visible=True, locked=False,
+            it.update(id=iid, slide=self.slide, z=self.z, name=name, visible=not it.get("castOnly"), locked=False,
                       label="", labelSize=1.5, auto=True, pinned=False, at=unix_ms,
                       ev={"type": typ, "actionId": f[3], "action": name, "shape": shape, "len": r2(length),
                           "wid": r2(width), "src": f[10], "tgt": f[18] if len(f) > 18 else "",
