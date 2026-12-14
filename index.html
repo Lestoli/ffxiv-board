@@ -235,7 +235,7 @@ body.mobile .sheetHead::before{content:'';width:44px;height:5px;border-radius:3p
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v58</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v59</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -1727,8 +1727,9 @@ function onArena(x,y){const sl=curSlideDoc();if(!sl)return true;const ps=arenaPa
 function hitItems(e){const pt=toWorld(e),on=onArena(pt.x,pt.y),clip=arenaAt(curSlideDoc(),viewT()).clip,out=[],seen=new Set();
   for(const el of document.elementsFromPoint(e.clientX,e.clientY)){const g=el.closest&&el.closest('#stage [data-id]');if(!g||seen.has(g.dataset.id))continue;seen.add(g.dataset.id);
     const it=getDoc('items',g.dataset.id);if(!it)continue;if(clip&&!on&&AOE.has(it.type)&&it.type!=='boss')continue;out.push(it);}
-  return out;}
-function itemAtPreferSel(e){const hs=hitItems(e);return hs.find(it=>selIds.includes(it.id))||hs[0]||null;}
+  // players win over shapes under the same spot (stable: keeps top-to-bottom order otherwise)
+  return out.filter(it=>it.type==='marker').concat(out.filter(it=>it.type!=='marker'));}
+function itemAtPreferSel(e){const hs=hitItems(e);if(hs[0]&&hs[0].type==='marker')return hs.find(it=>it.type==='marker'&&selIds.includes(it.id))||hs[0];return hs.find(it=>selIds.includes(it.id))||hs[0]||null;}
 function itemAt(e){return hitItems(e)[0]||null;}
 svg.addEventListener('pointerdown',e=>{if(!bgAlign||e.button!==0)return;e.stopPropagation();e.preventDefault();
   if(bgAlign.pts.length<2){const p=toWorld(e);bgAlign.pts.push({x:p.x,y:p.y});scheduleRender();if(bgAlign.pts.length===1)toast('Now click a second spot, far from the first (e.g. the south edge)');else bgAlignAsk();}},true);
