@@ -247,7 +247,7 @@ body.mobile .sheetHead::before{content:'';width:44px;height:5px;border-radius:3p
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v66</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v67</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -1272,7 +1272,7 @@ function groupMenu(gid,rect){closeMenu();const g=sGroups().find(x=>x.id===gid);i
 $('slSelDel').onclick=askDeleteSlides;
 $('slSelFight').onchange=e=>{const v=e.target.value;if(!v)return;const f=v==='__none'?null:v;[...selSlides].forEach(id=>{const d=getDoc('slides',id);if(d&&!isPull(d))edit('slides',id,{...clone(d),sgroup:f});});const n=selSlides.size;selSlides.clear();renderSlides();updSlideSel();toast(`Moved ${n} slide${n===1?'':'s'}`);};$('slSelClr').onclick=clearSlideSel;
 $('leftCols').addEventListener('mousedown',e=>{if(e.shiftKey&&e.target.closest('[data-slide]'))e.preventDefault();});
-let pullsOpen=lsGet('ffxiv-pulls-col')!=='0';
+let pullsOpen=false; // the Pulls column always starts closed; open it with the Pulls button
 function setPullsCol(open){pullsOpen=open;lsSet('ffxiv-pulls-col',open?'1':'0');$('leftCols').classList.toggle('nopulls',!open);scheduleRender();}
 $('hidePulls').onclick=()=>setPullsCol(false);$('showPulls').onclick=()=>setPullsCol(true);
 setPullsCol(pullsOpen);
