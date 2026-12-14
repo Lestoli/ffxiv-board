@@ -86,6 +86,7 @@ class Board:
         self.me = None            # party centre right now (for picking the nearest boss)
         self.bbox = None          # [minx, miny, maxx, maxy] of everyone's positions this pull
         self.last_arena = None    # (fight, slide, arena) of the latest pull, for Overhead
+        self.phases = []          # current pull's arena changes [{from, arena}]
         self.fight = None         # fight doc the current pull belongs to
         self.arena = None         # current pull slide's arena (dict)
         self.ctr = [0.0, 0.0, 0]  # running sum of party-average positions this pull
@@ -238,8 +239,9 @@ class Board:
                     self.trk["s"].append([0, eid, lst])
             slide = {"id": sid, "title": f"Pull #{self.pull_n}", "kind": "pull", "pull": self.pull_n, "fight": fid,
                      "order": self.pull_n, "startedAt": unix_ms, "arena": arena}
-            if (fight or {}).get("arenaPhases"):
-                slide["arenaPhases"] = fight["arenaPhases"]   # arena changes during the fight (from: seconds)
+            self.phases = list((fight or {}).get("arenaPhases") or [])
+            if self.phases:
+                slide["arenaPhases"] = self.phases   # arena changes during the fight (from: seconds)
             self.q.put(("slide", f"/slides/{sid}", slide))
             self.last_arena = (fight, sid, arena)
             if self.roster:
@@ -408,6 +410,9 @@ class Board:
         Radius: furthest anyone got from the centre, rounded up to 5y (never smaller than 15)."""
         if not self.slide or not self.arena or self.ctr[2] < 50 or not self.bbox:
             return
+        if any(num(p.get("from")) > 0 for p in self.phases if isinstance(p, dict)) and \
+                time.time() * 1000 - self.slide_t0 > 1000 * min(num(p.get("from")) for p in self.phases if isinstance(p, dict) and num(p.get("from")) > 0):
+            return  # past an arena change: movement now belongs to a different arena
         b = self.bbox
         cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
         # Bosses usually start on the centre line but towards the far side: trust their X (east-west)
@@ -461,6 +466,26 @@ class Board:
         name = str(d.get("name", "Overhead"))[:80]
         self.q.put(("put", f"/meta/img_{iid}", {"id": "img_" + iid, "data": data, "w": int(num(d.get("w"))), "h": int(num(d.get("h"))), "name": name}))
         upd = {"img": iid, "imgX": num(d.get("cx")), "imgY": num(d.get("cy")), "imgW": round(2 * num(d.get("half")), 2), "imgRot": 0}
+        if d.get("phase") and slide and arena and self.slide == slide:
+            # The arena changed mid-fight (ultimates): add it as an arena change from a moment before
+            # now, on this pull and on the fight (so later pulls get it too). A phase within 20 s of
+            # an existing one replaces it (a retake).
+            t = max(0, int((time.time() * 1000 - self.slide_t0) / 1000) - 2)
+            pa = dict(arena, **upd)
+            if num(d.get("radius")) > 0:
+                pa["radius"] = num(d.get("radius"))
+            def merged(lst):
+                out = [p for p in (lst or []) if isinstance(p, dict) and abs(num(p.get("from")) - t) >= 20]
+                out.append({"from": t, "arena": pa})
+                return sorted(out, key=lambda p: num(p.get("from")))
+            with self.lock:
+                self.phases = merged(self.phases)
+            self.q.put(("put", f"/slides/{slide}/arenaPhases", self.phases))
+            if fight:
+                fight["arenaPhases"] = merged(fight.get("arenaPhases"))
+                self.q.put(("put", f"/fights/{fight['id']}/arenaPhases", fight["arenaPhases"]))
+            print(f"  Arena change from {t // 60}:{t % 60:02d} added to {(fight or {}).get('name', 'this pull')} (Overhead picture)")
+            return "ok"
         if fight:
             fa = dict(fight.get("arena") or arena or DEFAULT_ARENA, **upd)
             fight["arena"] = fa
