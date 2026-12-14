@@ -235,7 +235,7 @@ body.mobile .sheetHead::before{content:'';width:44px;height:5px;border-radius:3p
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v60</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v61</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -1922,8 +1922,9 @@ document.addEventListener('click',e=>{if(e.target.closest('[data-closesheet]'))s
 // picking a slide or a tool closes its sheet so the arena is visible again
 $('leftCols').addEventListener('click',e=>{if(!isMobile())return;const c=e.target.closest('[data-slide]');if(c&&!e.target.closest('[data-more],button,input,select')&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey)setTimeout(()=>setSheet(''),60);});
 $('tools').addEventListener('click',e=>{if(isMobile()&&e.target.closest('button'))setTimeout(()=>setSheet(''),60);});
-// touching the arena while a list sheet is open closes it
-svg.addEventListener('pointerdown',()=>{if(isMobile()&&['slides','pulls','tools'].includes(document.body.dataset.sheet))setSheet('');},true);
+// touching the arena while any sheet is open closes it (Details too), so the slide is visible again
+svg.addEventListener('pointerdown',e=>{if(isMobile()&&document.body.dataset.sheet){setSheet('');e.stopImmediatePropagation();e.preventDefault();}},true);
+$('wrap').addEventListener('pointerdown',e=>{if(isMobile()&&document.body.dataset.sheet&&!e.target.closest('#stage,#pullbar,#timeline,#toolopts,#mnav,.zoom,#textEd'))setSheet('');},true);
 function navList(){const cur=curSlideDoc(),sel=cur&&isPull(cur)?'#pullList [data-slide]':'#slideList [data-slide]';return[...document.querySelectorAll(sel)].map(e=>e.dataset.slide);}
 function stepSlide(d){const L=navList(),i=L.indexOf(curSlide);if(!L.length)return;const n=L[Math.max(0,Math.min(L.length-1,(i<0?0:i+d)))];if(n&&n!==curSlide)goSlide(n);}
 $('mPrev').onclick=()=>stepSlide(-1);$('mNext').onclick=()=>stepSlide(1);
