@@ -235,7 +235,7 @@ body.mobile .sheetHead::before{content:'';width:44px;height:5px;border-radius:3p
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v63</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v64</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -497,6 +497,8 @@ function trkLive(){return !!(TRK&&TRK.lastRecv&&Date.now()-TRK.lastRecv<8000);}
 // time (ms into the pull) the players are drawn at: replay → its playhead; recording live → newest sample; else the time last looked at
 function trkTime(){return rp?rp.t*1000:trkLive()?TRK.maxT:pullViewT*1000;}
 const TRK_ROLE={1:'tank',2:'dps',3:'dps',4:'healer'};
+// statusId -> [name, icon, maxStacks, category, description], exported from the game by /footprints icons
+let STATUS_INFO=null;fetch('icons/statuses.json').then(r=>r.ok?r.json():null).then(j=>{if(j){STATUS_INFO=j;scheduleRender();}}).catch(()=>{});
 // icons that failed to load are remembered and skipped, so the text drawn underneath shows instead
 const _imgMissing=new Set();window._imgMiss=el=>{_imgMissing.add(el.getAttribute('href'));el.remove();};
 const trkImg=(href,x,y,w,h)=>_imgMissing.has(href)?'':`<image href="${href}" x="${x}" y="${y}" width="${w}" height="${h}" onerror="_imgMiss(this)"/>`;
@@ -513,12 +515,14 @@ function playersSVG(T){if(!TRK||!showPlayers)return'';const ids=Object.keys(TRK.
     // debuffs above the head (status category 2), with seconds left
     const e=trkStatus(eid,T);if(e){const dt=(T-e[0])/1000,list=e[1].filter(s=>+s[4]===2&&!(+s[3]>0&&+s[3]-dt<=0)).slice(0,6);
       if(list.length){const w=.78,h=1.04,gap=.08,tw=list.length*w+(list.length-1)*gap;let lx=x-tw/2;const ty=y-1.25-h;
-        for(const st of list){const ic=String(+st[1]).padStart(6,'0'),left=+st[3]>0?Math.ceil(+st[3]-dt):0,stacks=+st[2];
-          tops+=`<rect x="${f(lx)}" y="${f(ty)}" width="${w}" height="${h}" rx=".12" fill="#7a1f2b" stroke="#000" stroke-width=".05"/><text x="${f(lx+w/2)}" y="${f(ty+h/2)}" font-size=".42" font-family="${FONT}" font-weight="800" fill="#fff" text-anchor="middle" dominant-baseline="central">${esc(String(st[5]||'?').slice(0,2))}</text>`
-            +trkImg(`icons/status/${ic}.png`,f(lx),f(ty),w,h)
-            +(left>0?`<text x="${f(lx+w/2)}" y="${f(ty+h+.36)}" font-size=".42" font-family="${FONT}" font-weight="800" fill="#fff" text-anchor="middle" stroke="#000" stroke-width=".12" paint-order="stroke">${left}</text>`:'');
+        for(const st of list){const ic=String(+st[1]).padStart(6,'0'),left=+st[3]>0?Math.ceil(+st[3]-dt):0,stacks=+st[2],href=`icons/status/${ic}.png`;
+          const info=STATUS_INFO&&STATUS_INFO[+st[0]],nm=String(st[5]||(info&&info[0])||'?'),desc=info&&info[4]?String(info[4]):'';
+          const tip=nm+(stacks>1?` (${stacks} stacks)`:'')+(left>0?` - ${left}s left`:'')+(desc?'\n'+desc:'');
+          tops+=`<g style="cursor:help"><title>${esc(tip)}</title><rect x="${f(lx)}" y="${f(ty)}" width="${w}" height="${h}" fill="transparent"/>`
+            +(_imgMissing.has(href)?`<rect x="${f(lx)}" y="${f(ty)}" width="${w}" height="${h}" rx=".12" fill="#1b2236" stroke="#000" stroke-width=".05"/><text x="${f(lx+w/2)}" y="${f(ty+h/2)}" font-size=".42" font-family="${FONT}" font-weight="800" fill="#fff" text-anchor="middle" dominant-baseline="central">${esc(nm.slice(0,2))}</text>`:trkImg(href,f(lx),f(ty),w,h))
+            +(left>0?`<text x="${f(lx+w/2)}" y="${f(ty+h+.36)}" font-size=".42" font-family="${FONT}" font-weight="800" fill="#fff" text-anchor="middle" stroke="#000" stroke-width=".12" paint-order="stroke">${left}</text>`:'')+'</g>';
           lx+=w+gap;}}}}
-  return o+tops+'</g>';}
+  return o+'</g>'+(tops?`<g>${tops}</g>`:'');}
 function relT(it){const sl=getDoc('slides',it.slide);const t0=sl&&sl.startedAt?sl.startedAt:0;return t0?Math.max(0,((it.at||0)-t0)/1000):0;}
 function pullDur(){const its=slideItems(curSlide).filter(i=>i.auto),tr=TRK&&TRK.sid===curSlide?TRK.maxT/1000:0;return its.length||tr?Math.ceil(Math.max(tr,...(its.length?its.map(relT).map(t=>t+showSecs):[0]))):10;}
 function rpEnd(){return rp&&rp.only?rp.to:pullDur();}

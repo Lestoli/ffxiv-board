@@ -25,7 +25,7 @@ Only needs Python 3.8+ (no extra packages).
 """
 import argparse, http.client, json, math, queue, socket, socketserver, ssl, sys, threading, time
 
-TRACK_FLUSH_S = 2.0      # how often recorded movement is posted to the board
+TRACK_FLUSH_S = 0.5      # how often recorded movement is posted to the board (live viewers see it this quickly)
 
 DB_HOST = "ffxiv-diagram-default-rtdb.firebaseio.com"
 
@@ -361,7 +361,7 @@ class Board:
 
     def _track_timer(self):
         while True:
-            time.sleep(1)
+            time.sleep(0.25)
             with self.lock:
                 if self.trk and time.time() - self.trk["t"] >= TRACK_FLUSH_S:
                     self._flush_track()
