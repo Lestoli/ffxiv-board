@@ -476,6 +476,8 @@ class Board:
             return
         if not self.slide or not self.arena or self.ctr[2] < 50 or not self.bbox:
             return
+        if (self.fight or {}).get("measured"):
+            return  # measured in game by Overhead: that beats the movement estimate
         if any(num(p.get("from")) > 0 for p in self.phases if isinstance(p, dict)) and \
                 time.time() * 1000 - self.slide_t0 > 1000 * min(num(p.get("from")) for p in self.phases if isinstance(p, dict) and num(p.get("from")) > 0):
             return  # past an arena change: movement now belongs to a different arena
@@ -522,6 +524,15 @@ class Board:
         name = str(d.get("name", "Overhead"))[:80]
         self.q.put(("put", f"/meta/img_{iid}", {"id": "img_" + iid, "data": data, "w": int(num(d.get("w"))), "h": int(num(d.get("h"))), "name": name}))
         upd = {"img": iid, "imgX": num(d.get("cx")), "imgY": num(d.get("cy")), "imgW": round(2 * num(d.get("half")), 2), "imgRot": 0}
+        # Shape and size measured in game from the arena's walls / floor edge
+        a = d.get("arena")
+        if isinstance(a, dict) and a.get("shape") in ("circle", "square", "rect"):
+            upd.update(shape=a["shape"], cx=num(a.get("cx")), cy=num(a.get("cy")), radius=num(a.get("radius"), 20))
+            if a["shape"] == "rect":
+                upd.update(w=num(a.get("w"), 40), h=num(a.get("h"), 30))
+            print(f"  Arena measured in game: {a['shape']} " +
+                  (f"{num(a.get('w')):g}x{num(a.get('h')):g}" if a["shape"] == "rect" else f"radius/half-width {num(a.get('radius')):g}") +
+                  f", centre ({num(a.get('cx')):g}, {num(a.get('cy')):g})")
         if (d.get("phase") or self.seg) and slide and arena and self.slide == slide:
             # The arena changed mid-fight (ultimates), or the party was moved to another spot: the
             # picture goes on that arena change (from when the party moved, or a moment before now),
@@ -542,6 +553,9 @@ class Board:
         if fight:
             fa = dict(fight.get("arena") or arena or DEFAULT_ARENA, **upd)
             fight["arena"] = fa
+            if isinstance(a, dict) and a.get("shape"):
+                fight["measured"] = True
+                self.q.put(("put", f"/fights/{fight['id']}/measured", True))
             self.q.put(("put", f"/fights/{fight['id']}/arena", fa))
         if slide and arena:
             na = dict(arena, **upd)
