@@ -247,7 +247,7 @@ body.mobile .sheetHead::before{content:'';width:44px;height:5px;border-radius:3p
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v69</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v70</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -814,6 +814,11 @@ function autoStyled(it){if(!it.auto||!it.ev)return it;const t=it.ev.type==='cast
   const relayCol=RELAY_COL[it.ev.type]||'#ffd43b';if(!it.color||String(it.color).toLowerCase()===relayCol)o.color=P[t];
   if(it.opacity===undefined||it.opacity===.14||it.opacity===.42)o.opacity=(+it.ev.len>=30)?P.bigOp:P[t+'Op'];
   if(it.stroke===true||it.stroke===undefined)o.stroke=!!P.outline;return{...it,...o};}
+// where the attack went off in the game: from the raw log line (x = field 12, y = field 14, heading = field 15),
+// falling back to where the relay first placed it
+function evGamePos(e,it){const f=String(e&&e.raw||'').split('|'),x=parseFloat(f[12]),y=parseFloat(f[14]),h=parseFloat(f[15]);
+  if(isFinite(x)&&isFinite(y))return{x,y,rot:isFinite(h)?((180-h*180/Math.PI)%360+540)%360-180:null};
+  return it&&isFinite(+it.x)?{x:+it.x,y:+it.y,rot:null}:null;}
 function withStats(it){it=autoStyled(it);const k=actionKey(it);if(!k)return it;const o=actionMap()[k];return o?{...it,...o}:it;}
 function setActionStat(it,k,v){const key=actionKey(it);if(!key)return false;const m=clone(metaDoc('actions'));m.id='actions';m.map={...(m.map||{})};m.map[key]={...(m.map[key]||{}),[k]:v};edit('meta','actions',m);return true;}
 const sameActionCount=it=>{const key=actionKey(it);if(!key)return 0;let n=0;for(const x of allDocs('items').values())if(actionKey(x)===key)n++;return n;};
@@ -1582,7 +1587,7 @@ function buildInsp(){
       ${!['ink','tether'].includes(s.type)?numRow('x','X',.1,r2(A.cx-span),r2(A.cx+span))+numRow('y','Y',.1,r2(A.cy-span),r2(A.cy+span))+numRow('pd','Dist. from ctr',.1,0,A.radius+A.margin)+numRow('pa','Angle from ctr °',1,0,360):''}
       ${!['ink','tether'].includes(s.type)?`<div class="btnrow" style="margin-top:2px"><button data-act="center">Move to center</button>${ROTATABLE.has(s.type)&&!aimed?`<button data-act="faceIn"${s.faceMode==='in'?' class="pri"':''}>Face center</button><button data-act="faceOut"${s.faceMode==='out'?' class="pri"':''}>Face outward</button>`+(s.faceMode?`<p class="note" style="margin:4px 0 0;width:100%">Keeps facing ${s.faceMode==='in'?'the center':'outward'} as it moves — click again or rotate it to stop.</p>`:''):''}</div>`:''}
       ${s.auto&&s.ev?(()=>{const e=s.ev,t0=pullT0(slideItems(curSlide));const row=(k,v)=>v!==undefined&&v!==''&&v!==null?`<b>${k}</b><span>${esc(v)}</span>`:'';
-        return `<div class="sect"><h2>From the game</h2><div class="evinfo">${row('Attack',e.action)}${row('Action ID',e.actionId)}${row('Event',e.type)}${row('Time',fmtT((s.at||t0)-t0))}${row('Source',e.src)}${row('Target',e.tgt)}${row('Cast time',e.castTime?e.castTime+'s':'')}${row('Shape code',e.shape)}${row('Size',e.len!==undefined?e.len+(e.wid?' × '+e.wid:'')+'y':'')}${(()=>{const h=hitsOf(e),r=rankOf(e);return (h.length?`<b>Main target</b><span>${esc(h[0].name)} (${esc(h[0].job)})</span>`:'')+(r?`<b>Distance rank</b><span>${distBadge(s,true)||'#'+esc(r)}</span>`:'')+
+        return `<div class="sect"><h2>From the game</h2><div class="evinfo">${row('Attack',e.action)}${row('Action ID',e.actionId)}${row('Event',e.type)}${row('Time',fmtT((s.at||t0)-t0))}${(()=>{const g=evGamePos(e,s);if(!g)return'';const moved=Math.hypot((+s.x||0)-g.x,(+s.y||0)-g.y)>.05;return `<b>Position</b><span>X ${g.x.toFixed(2)}, Y ${g.y.toFixed(2)}${g.rot!==null?` · facing ${Math.round(g.rot)}°`:''}${moved?`<br><span class="note" style="margin:0">(moved on the board to ${r2(+s.x)}, ${r2(+s.y)})</span>`:''}</span>`;})()}${row('Source',e.src)}${row('Target',e.tgt)}${row('Cast time',e.castTime?e.castTime+'s':'')}${row('Shape code',e.shape)}${row('Size',e.len!==undefined?e.len+(e.wid?' × '+e.wid:'')+'y':'')}${(()=>{const h=hitsOf(e),r=rankOf(e);return (h.length?`<b>Main target</b><span>${esc(h[0].name)} (${esc(h[0].job)})</span>`:'')+(r?`<b>Distance rank</b><span>${distBadge(s,true)||'#'+esc(r)}</span>`:'')+
           (h.length>1?`<b>Also hit</b><span>${h.slice(1).map(x=>`${esc(x.name)} (${esc(x.job)}) #${x.rank}`).join('<br>')}</span>`:'');})()}</div>
           <div class="chks">${chk('pinned','Keep showing (pinned)')}</div>
           ${e.actionId!==undefined&&e.actionId!==''?`<div style="border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin-top:6px;background:#0b1430">${s.ownStats?`<p class="note" style="margin:0 0 4px">Size settings below change <b>only this one</b>.</p>`:`<p class="note" style="margin:0 0 4px">Size settings below (angle, inner radius, length, width…) change <b>every ${esc(e.action||'attack')}</b> — ${sameActionCount(s)} on this board, plus future pulls.</p>`}
