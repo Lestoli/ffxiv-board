@@ -247,7 +247,7 @@ body.mobile .sheetHead::before{content:'';width:44px;height:5px;border-radius:3p
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v71</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v72</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -537,6 +537,8 @@ function trkLive(){return !!(TRK&&TRK.lastRecv&&Date.now()-TRK.lastRecv<8000);}
 // time (ms into the pull) the players are drawn at: replay → its playhead; recording live → newest sample; else the time last looked at
 function trkTime(){return rp?rp.t*1000:trkLive()?TRK.maxT:pullViewT*1000;}
 const TRK_ROLE={1:'tank',2:'dps',3:'dps',4:'healer'};
+// death-related debuffs that would clutter the replay: Weakness, Brink of Death, Resurrection Restricted
+const TRK_SKIP_ST=st=>/^(weakness|brink of death|resurrection restricted)$/i.test(String(st[5]||'').trim());
 // statusId -> [name, icon, maxStacks, category, description], exported from the game by /footprints icons
 let STATUS_INFO=null;fetch('icons/statuses.json').then(r=>r.ok?r.json():null).then(j=>{if(j){STATUS_INFO=j;scheduleRender();}}).catch(()=>{});
 // icons that failed to load are remembered and skipped, so the text drawn underneath shows instead
@@ -553,7 +555,7 @@ function playersSVG(T){if(!TRK||!showPlayers)return'';const ids=Object.keys(TRK.
       +(pm.jid?trkImg(`icons/job/${+pm.jid}.png`,f(x-.86),f(y-.86),1.72,1.72):'')
       +(showPlayerNames&&pm.n?`<text x="${f(x)}" y="${f(y+1.62)}" font-size=".58" font-family="${FONT}" font-weight="700" fill="#fff" text-anchor="middle" stroke="#000" stroke-width=".14" paint-order="stroke">${esc(String(pm.n).split(' ')[0])}</text>`:'');
     // debuffs above the head (status category 2), with seconds left
-    const e=trkStatus(eid,T);if(e){const dt=(T-e[0])/1000,list=e[1].filter(s=>+s[4]===2&&!(+s[3]>0&&+s[3]-dt<=0)).slice(0,6);
+    const e=trkStatus(eid,T);if(e){const dt=(T-e[0])/1000,list=e[1].filter(s=>+s[4]===2&&!TRK_SKIP_ST(s)&&!(+s[3]>0&&+s[3]-dt<=0)).slice(0,6);
       if(list.length){const w=.78,h=1.04,gap=.08,tw=list.length*w+(list.length-1)*gap;let lx=x-tw/2;const ty=y-1.25-h;
         for(const st of list){const ic=String(+st[1]).padStart(6,'0'),left=+st[3]>0?Math.ceil(+st[3]-dt):0,stacks=+st[2],href=`icons/status/${ic}.png`;
           const info=STATUS_INFO&&STATUS_INFO[+st[0]],nm=String(st[5]||(info&&info[0])||'?'),desc=info&&info[4]?String(info[4]):'';
