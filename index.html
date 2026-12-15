@@ -2167,7 +2167,11 @@ function onSnap(col){return snap=>{
   if(col==='items'&&!snap.metadata.fromCache){setTimeout(fixOldHits,1500);setTimeout(fixWaymarkSize,1600);}
   if(col==='items'){const now=Date.now();if(autoInit){for(const[id,it]of server.items)if(it.auto&&!prev.has(id)&&!autoSeen.has(id)){autoSeen.set(id,now);if(it.slide===curSlide){const sl0=curSlideDoc();if(sl0&&sl0.startedAt)pullViewT=Math.max(pullViewT,((it.at||0)-sl0.startedAt)/1000);}}}autoInit=true;}
   if(col==='slides'){if(slidesKnown&&followPulls&&!drag){const nw=[...server.slides.values()].filter(sl=>isPull(sl)&&!slidesKnown.has(sl.id)).sort((a,b)=>(b.pull||0)-(a.pull||0))[0];
-      if(nw){slidesKnown=new Set(server.slides.keys());setTimeout(()=>{viewFight=nw.fight||'';goSlide(nw.id);revealCard(nw.id);const f=nw.fight&&getDoc('fights',nw.fight);toast((f?f.name+' — ':'')+nw.title+' started');});}}
+      if(nw){slidesKnown=new Set(server.slides.keys());setTimeout(()=>{const f=nw.fight&&getDoc('fights',nw.fight);
+        // only jump when you're already watching pulls (Pulls open and a pull showing) - never pull you off a slide
+        const watching=pullsOpen&&(!curSlideDoc()||isPull(curSlideDoc()));
+        if(watching){viewFight=nw.fight||'';goSlide(nw.id);revealCard(nw.id);toast((f?f.name+' — ':'')+nw.title+' started');}
+        else{renderSlides();toast((f?f.name+' — ':'')+nw.title+' started · open Pulls to watch it live');}});}}
     slidesKnown=new Set(server.slides.keys());}
   loaded[col]=true;if(!snap.metadata||!snap.metadata.fromCache)clearTimeout(loadTimer),$('banner').classList.toggle('on',!canWrite&&MODE==='shared');
   if(loaded.slides){$('loading').style.display='none';
