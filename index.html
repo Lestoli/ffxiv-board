@@ -247,7 +247,7 @@ body.mobile .sheetHead::before{content:'';width:44px;height:5px;border-radius:3p
 </head>
 <body>
 <header>
-  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v73</span>
+  <h1>FFXIV <span>Mechanics</span> Board</h1><span id="ver" title="App version — refresh the page if a teammate sees a different number" style="font-size:11px;color:var(--dim);margin-right:4px">v74</span>
   <span class="status" id="status"><span class="dot"></span>Connecting…</span>
   <div class="sp"></div>
   <div id="avatars"></div>
@@ -826,7 +826,32 @@ function autoStyled(it){if(!it.auto||!it.ev)return it;const t=it.ev.type==='cast
 function evGamePos(e,it){const f=String(e&&e.raw||'').split('|'),x=parseFloat(f[12]),y=parseFloat(f[14]),h=parseFloat(f[15]);
   if(isFinite(x)&&isFinite(y))return{x,y,rot:isFinite(h)?((180-h*180/Math.PI)%360+540)%360-180:null};
   return it&&isFinite(+it.x)?{x:+it.x,y:+it.y,rot:null}:null;}
-function withStats(it){it=autoStyled(it);const k=actionKey(it);if(!k)return it;const o=actionMap()[k];return o?{...it,...o}:it;}
+// ===== real cone angles / donut holes from the game's floor-marker (omen) VFX =====
+// The combat log only has length and width. The attack's omen file name says the rest:
+//   gl_fan120_1bf  -> 120° cone          gl_sircle_2010bf -> donut, inner = 10/20 of its radius
+// Looked up once per action ID on xivapi and shared on the board (meta/gshape), so everyone gets it.
+// Your own size edits (per action or "only this one") still win over it.
+function omenShape(path,castType){const p=String(path||'');const m=p.match(/fan(\d{3})/);
+  if(m&&+m[1]>0&&+m[1]<=360&&+castType!==10)return{a:+m[1]};
+  const d=p.match(/(?:sircle|circle)_?(\d{2})(\d{2})(?!\d)/);if(+castType===10&&d&&+d[1]>0&&+d[2]>0&&+d[2]<+d[1])return{f:+(+d[2]/+d[1]).toFixed(4)};
+  return{};}
+function gshapeMap(){const m=metaDoc('gshape').map;return m&&typeof m==='object'?m:{};}
+let _gsLocal={},_gsTried=new Set(),_gsBusy=false,_gsVer=-1;
+function gshapeOf(it){if(!it||!it.ev||it.ev.actionId===undefined||it.ev.actionId==='')return null;const k='a'+it.ev.actionId;return gshapeMap()[k]||_gsLocal[k]||null;}
+function withGameShape(it){if(!it.auto||it.ownStats)return it;const g=gshapeOf(it);if(!g)return it;
+  if(it.type==='cone'&&g.a)return{...it,angle:g.a};
+  if(it.type==='donut'&&g.f){const o=+it.outer||+(it.ev&&it.ev.len)||0;if(o>0)return{...it,inner:Math.max(.5,+(o*g.f).toFixed(2))};}
+  return it;}
+function gshapeCheck(){if(_gsBusy||_gsVer===dataVer)return;_gsVer=dataVer;const have=gshapeMap(),need=new Set();
+  for(const it of allDocs('items').values())if(it&&it.auto&&it.ev&&(it.type==='cone'||it.type==='donut')){const id=String(it.ev.actionId||'');
+    if(/^\d+$/.test(id)&&!have['a'+id]&&!_gsLocal['a'+id]&&!_gsTried.has(id))need.add(id);}
+  if(!need.size)return;const ids=[...need].slice(0,100);ids.forEach(i=>_gsTried.add(i));_gsBusy=true;
+  fetch('https://v2.xivapi.com/api/sheet/Action?fields=CastType,Omen.Path&rows='+ids.join(',')).then(r=>r.ok?r.json():Promise.reject(r.status)).then(j=>{
+    const add={};for(const r of(j.rows||[])){const f=r.fields||{},path=f.Omen&&f.Omen.fields&&f.Omen.fields.Path||'';add['a'+r.row_id]={...omenShape(path,f.CastType),p:path||'-'};}
+    Object.assign(_gsLocal,add);
+    if(canWrite&&Object.keys(add).length){const m=clone(metaDoc('gshape'));m.id='gshape';m.map={...(m.map||{}),...add};queueWrite('meta','gshape',m);}
+    dataVer++;scheduleRender();}).catch(()=>{}).finally(()=>{_gsBusy=false;setTimeout(gshapeCheck,50);});}
+function withStats(it){it=withGameShape(autoStyled(it));const k=actionKey(it);if(!k)return it;const o=actionMap()[k];return o?{...it,...o}:it;}
 function setActionStat(it,k,v){const key=actionKey(it);if(!key)return false;const m=clone(metaDoc('actions'));m.id='actions';m.map={...(m.map||{})};m.map[key]={...(m.map[key]||{}),[k]:v};edit('meta','actions',m);return true;}
 const sameActionCount=it=>{const key=actionKey(it);if(!key)return 0;let n=0;for(const x of allDocs('items').values())if(actionKey(x)===key)n++;return n;};
 // ===== animated slides: timing, telegraphs, movement keyframes, debuff timers =====
@@ -1041,7 +1066,7 @@ function updCastbars(){const el=$('castbars');if(!el)return;const sl=curSlideDoc
 setInterval(()=>{const sl=curSlideDoc();if(showCastbars&&sl&&isPull(sl)&&!(rp&&rp.playing)&&trkLive())updCastbars();},100);
 
 let rq=false;function scheduleRender(){if(rq)return;rq=true;requestAnimationFrame(()=>{rq=false;renderStage();syncInsp();scheduleThumbs();});}
-function renderStage(){
+function renderStage(){try{gshapeCheck();}catch(_){}
   const svg=$('stage'),sl=curSlideDoc();
   if(sl&&isPull(sl)){if(!TRK||TRK.sid!==sl.id)trackLoad(sl.id);}else if(TRK)trackStop();
   if(document.body.classList.contains('mobile'))updMobileBar();
@@ -1108,7 +1133,7 @@ function inkBBox(it){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of it.pts||[[
 // thumbnails
 let tq=null;function scheduleThumbs(){clearTimeout(tq);tq=setTimeout(renderSlides,220);}
 const _thumbCache=new Map();
-function thumbSVG(sl){const items=slideItems(sl.id);const sig=ser(sl)+(sl.arena&&sl.arena.img&&bgImgDoc(sl.arena.img)?'|I':'')+'|'+ser(metaDoc('actions'))+'|'+ser(metaDoc('pullstyle'))+'|'+ser(metaDoc('roster'))+'|'+ser(metaDoc('icons'))+'|'+items.map(ser).join(',');
+function thumbSVG(sl){const items=slideItems(sl.id);const sig=ser(sl)+(sl.arena&&sl.arena.img&&bgImgDoc(sl.arena.img)?'|I':'')+'|'+ser(metaDoc('actions'))+'|'+ser(metaDoc('gshape'))+'|'+Object.keys(_gsLocal).length+'|'+ser(metaDoc('pullstyle'))+'|'+ser(metaDoc('roster'))+'|'+ser(metaDoc('icons'))+'|'+items.map(ser).join(',');
   const c=_thumbCache.get(sl.id);if(c&&c.sig===sig)return c.svg;const B=arenaBox(arenaOf(sl)),h=B.h;
   const svg=`<svg viewBox="${B.cx-h} ${B.cy-h} ${2*h} ${2*h}">${buildSlideSVG(sl,items,{pre:'t'+sl.id,thumb:true,live:false})}</svg>`;_thumbCache.set(sl.id,{sig,svg});return svg;}
 // keep existing DOM nodes when their HTML hasn't changed (no flicker, scroll position stays put)
@@ -1618,7 +1643,7 @@ function buildInsp(){
       ${!['ink','tether'].includes(s.type)?numRow('x','X',.1,r2(A.cx-span),r2(A.cx+span))+numRow('y','Y',.1,r2(A.cy-span),r2(A.cy+span))+numRow('pd','Dist. from ctr',.1,0,A.radius+A.margin)+numRow('pa','Angle from ctr °',1,0,360):''}
       ${!['ink','tether'].includes(s.type)?`<div class="btnrow" style="margin-top:2px"><button data-act="center">Move to center</button>${ROTATABLE.has(s.type)&&!aimed?`<button data-act="faceIn"${s.faceMode==='in'?' class="pri"':''}>Face center</button><button data-act="faceOut"${s.faceMode==='out'?' class="pri"':''}>Face outward</button>`+(s.faceMode?`<p class="note" style="margin:4px 0 0;width:100%">Keeps facing ${s.faceMode==='in'?'the center':'outward'} as it moves — click again or rotate it to stop.</p>`:''):''}</div>`:''}
       ${s.auto&&s.ev?(()=>{const e=s.ev,t0=pullT0(slideItems(curSlide));const row=(k,v)=>v!==undefined&&v!==''&&v!==null?`<b>${k}</b><span>${esc(v)}</span>`:'';
-        return `<div class="sect"><h2>From the game</h2><div class="evinfo">${row('Attack',e.action)}${row('Action ID',e.actionId)}${row('Event',e.type)}${row('Time',fmtT((s.at||t0)-t0))}${(()=>{const g=evGamePos(e,s);if(!g)return'';const moved=Math.hypot((+s.x||0)-g.x,(+s.y||0)-g.y)>.05;return `<b>Position</b><span>X ${g.x.toFixed(2)}, Y ${g.y.toFixed(2)}${g.rot!==null?` · facing ${Math.round(g.rot)}°`:''}${moved?`<br><span class="note" style="margin:0">(moved on the board to ${r2(+s.x)}, ${r2(+s.y)})</span>`:''}</span>`;})()}${row('Source',e.src)}${row('Target',e.tgt)}${row('Cast time',e.castTime?e.castTime+'s':'')}${row('Shape code',e.shape)}${row('Size',e.len!==undefined?e.len+(e.wid?' × '+e.wid:'')+'y':'')}${(()=>{const h=hitsOf(e),r=rankOf(e);return (h.length?`<b>Main target</b><span>${esc(h[0].name)} (${esc(h[0].job)})</span>`:'')+(r?`<b>Distance rank</b><span>${distBadge(s,true)||'#'+esc(r)}</span>`:'')+
+        return `<div class="sect"><h2>From the game</h2><div class="evinfo">${row('Attack',e.action)}${row('Action ID',e.actionId)}${(()=>{const g=gshapeOf(s);if(!g||!g.p||g.p==='-')return'';return `<b>Floor marker</b><span>${esc(g.p)}${g.a?`<br><span class="note" style="margin:0">${g.a}° cone (from the marker)</span>`:g.f?`<br><span class="note" style="margin:0">safe spot ${Math.round(g.f*100)}% of the radius (from the marker)</span>`:''}</span>`;})()}${row('Event',e.type)}${row('Time',fmtT((s.at||t0)-t0))}${(()=>{const g=evGamePos(e,s);if(!g)return'';const moved=Math.hypot((+s.x||0)-g.x,(+s.y||0)-g.y)>.05;return `<b>Position</b><span>X ${g.x.toFixed(2)}, Y ${g.y.toFixed(2)}${g.rot!==null?` · facing ${Math.round(g.rot)}°`:''}${moved?`<br><span class="note" style="margin:0">(moved on the board to ${r2(+s.x)}, ${r2(+s.y)})</span>`:''}</span>`;})()}${row('Source',e.src)}${row('Target',e.tgt)}${row('Cast time',e.castTime?e.castTime+'s':'')}${row('Shape code',e.shape)}${row('Size',e.len!==undefined?e.len+(e.wid?' × '+e.wid:'')+'y':'')}${(()=>{const h=hitsOf(e),r=rankOf(e);return (h.length?`<b>Main target</b><span>${esc(h[0].name)} (${esc(h[0].job)})</span>`:'')+(r?`<b>Distance rank</b><span>${distBadge(s,true)||'#'+esc(r)}</span>`:'')+
           (h.length>1?`<b>Also hit</b><span>${h.slice(1).map(x=>`${esc(x.name)} (${esc(x.job)}) #${x.rank}`).join('<br>')}</span>`:'');})()}</div>
           <div class="chks">${chk('pinned','Keep showing (pinned)')}</div>
           ${e.actionId!==undefined&&e.actionId!==''?`<div style="border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin-top:6px;background:#0b1430">${s.ownStats?`<p class="note" style="margin:0 0 4px">Size settings below change <b>only this one</b>.</p>`:`<p class="note" style="margin:0 0 4px">Size settings below (angle, inner radius, length, width…) change <b>every ${esc(e.action||'attack')}</b> — ${sameActionCount(s)} on this board, plus future pulls.</p>`}
