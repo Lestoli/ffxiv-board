@@ -126,6 +126,12 @@ h2{font:600 13px Rajdhani,sans-serif;letter-spacing:.14em;text-transform:upperca
 .tl label{font-size:11px;color:var(--dim);display:flex;align-items:center;gap:3px;white-space:nowrap}
 .dbrow{display:grid;grid-template-columns:1fr 34px 54px 22px;gap:4px;align-items:center;margin:4px 0}
 .dbrow.anim{grid-template-columns:1fr 30px 46px 46px 22px}
+.dbrow.st{grid-template-columns:1fr 54px 22px}.dbrow.st.anim{grid-template-columns:1fr 46px 46px 22px}
+.dbname{display:flex;align-items:center;gap:5px;min-width:0;font-size:12px}.dbname img{width:16px;height:21px;flex:none}.dbname span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stsearch{position:relative;margin:6px 0 2px}.stsearch input{width:100%}
+.stres{max-height:280px;overflow:auto;border:1px solid var(--line,#2a3350);border-radius:6px;margin-top:4px;background:var(--panel,#121a30)}.stres:empty{display:none}
+.stres button{display:flex;align-items:center;gap:7px;width:100%;text-align:left;border:0;border-radius:0;background:none;padding:3px 7px;font-size:12px}
+.stres button:hover{background:rgba(255,255,255,.07)}.stres img{width:18px;height:24px;flex:none}.stres .k{margin-left:auto;opacity:.55;font-size:10.5px;white-space:nowrap}.stres .none{padding:6px 8px;opacity:.7;font-size:12px}
 .kfrow{display:grid;grid-template-columns:54px 1fr 1fr 22px;gap:4px;align-items:center;margin:3px 0}
 main:has(#insp.item) .zoom{right:302px}
 @media (max-width:1000px){main:has(#insp.item) .zoom{right:12px}}
@@ -544,6 +550,21 @@ const TRK_ROLE={1:'tank',2:'dps',3:'dps',4:'healer'};
 // death-related debuffs that would clutter the replay: Weakness, Brink of Death, Resurrection Restricted
 const TRK_SKIP_ST=st=>/^(weakness|brink of death|resurrection restricted)$/i.test(String(st[5]||'').trim());
 // statusId -> [name, icon, maxStacks, category, description], exported from the game by /footprints icons
+// every status in the game (from the Footprints icon export), for adding real buffs/debuffs to players
+let _stList=null;
+function statusList(){if(_stList||!STATUS_INFO)return _stList||[];const seen=new Set();_stList=[];
+  for(const[id,v]of Object.entries(STATUS_INFO)){const nm=String(v[0]||'').trim();if(!nm||!+v[1])continue;const k=nm+'|'+v[1];if(seen.has(k))continue;seen.add(k);
+    _stList.push({id:+id,name:nm,lc:nm.toLowerCase(),icon:+v[1],cat:+v[3],desc:String(v[4]||'')});}
+  return _stList;}
+function statusSearch(q){q=String(q||'').trim().toLowerCase();if(!q)return[];const L=statusList(),num=/^\d+$/.test(q)?+q:null,out=[];
+  for(const s of L){let r=-1;if(num!==null&&s.id===num)r=0;else if(s.lc===q)r=1;else if(s.lc.startsWith(q))r=2;else if(s.lc.includes(' '+q))r=3;else if(s.lc.includes(q))r=4;if(r>=0)out.push([r,s]);}
+  out.sort((a,b)=>a[0]-b[0]||(b[1].cat===2)-(a[1].cat===2)||a[1].name.length-b[1].name.length||a[1].name.localeCompare(b[1].name)||a[1].id-b[1].id);
+  return out.slice(0,80).map(x=>x[1]);}
+const stIcon=ic=>`icons/status/${String(+ic).padStart(6,'0')}.png`;
+function renderStatusResults(q){const box=$('stRes');if(!box)return;
+  if(!String(q||'').trim()){box.innerHTML='';return;}
+  if(!STATUS_INFO){box.innerHTML='<div class="none">Loading the status list…</div>';return;}
+  const r=statusSearch(q);box.innerHTML=r.length?r.map(s=>`<button data-stadd="${s.id}" title="${esc(s.name+(s.desc?'\n'+s.desc:''))}"><img src="${stIcon(s.icon)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'"><span>${esc(s.name)}</span><span class="k">${s.cat===2?'debuff':'buff'} · ${s.id}</span></button>`).join(''):'<div class="none">No status with that name.</div>';}
 let STATUS_INFO=null;fetch('icons/statuses.json').then(r=>r.ok?r.json():null).then(j=>{if(j){STATUS_INFO=j;scheduleRender();}}).catch(()=>{});
 // icons that failed to load are remembered and skipped, so the text drawn underneath shows instead
 const _imgMissing=new Set();window._imgMiss=el=>{_imgMissing.add(el.getAttribute('href'));el.remove();};
@@ -909,9 +930,16 @@ function debuffSVG(s){
     else if(dur>0)rem=dur;
     shown.push({d,rem,frac});}
   if(!shown.length)return null;
-  const tot=shown.length*bw+(shown.length-1)*gap,y=-z-bh-.25*z;
-  return {h:bh,svg:`<g pointer-events="none">${shown.map(({d,rem,frac},i)=>{const x=-tot/2+i*(bw+gap),c=/^#[0-9a-f]{6}$/i.test(d.color)?d.color:'#b46bff',t=String(d.text||'').slice(0,6);
-    return `<g transform="translate(${x} ${y})"><rect width="${bw}" height="${bh}" rx="${bh*.22}" fill="#0a1028" stroke="${c}" stroke-width="${z*.08}"/>
+  // real game statuses draw as their icon (timer underneath); custom ones as a labelled tag
+  const iw=.95*z,ih=1.27*z,wOf=d=>d.icon?iw:bw,hh=shown.some(x=>x.d.icon)?Math.max(bh,ih+(shown.some(x=>x.d.icon&&x.rem!==null)?.5*z:0)):bh;
+  const tot=shown.reduce((a,x)=>a+wOf(x.d),0)+(shown.length-1)*gap,y=-z-hh-.25*z;let cx=-tot/2;
+  return {h:hh,svg:`<g pointer-events="none">${shown.map(({d,rem,frac},i)=>{const x=cx;cx+=wOf(d)+gap;
+    if(d.icon){const href=stIcon(d.icon),info=STATUS_INFO&&STATUS_INFO[+d.sid],tip=String(d.text||(info&&info[0])||'')+(info&&info[4]?'\n'+info[4]:'');
+      return `<g transform="translate(${x} ${y})" pointer-events="all" style="cursor:help"><title>${esc(tip)}</title><rect width="${iw}" height="${ih}" fill="transparent"/>`
+        +(_imgMissing.has(href)?`<rect width="${iw}" height="${ih}" rx="${z*.12}" fill="#1b2236" stroke="#000" stroke-width="${z*.05}"/><text x="${iw/2}" y="${ih/2}" font-size="${z*.42}" font-family="${FONT}" font-weight="800" fill="#fff" text-anchor="middle" dominant-baseline="central">${esc(String(d.text||'?').slice(0,2))}</text>`:trkImg(href,0,0,iw,ih))
+        +(rem!==null?`<text x="${iw/2}" y="${ih+.36*z}" font-size="${z*.44}" font-family="${FONT}" font-weight="800" fill="#fff" text-anchor="middle" dominant-baseline="central" stroke="#000" stroke-width="${z*.12}" paint-order="stroke">${Math.ceil(rem)}</text>`:'')+'</g>';}
+    const c=/^#[0-9a-f]{6}$/i.test(d.color)?d.color:'#b46bff',t=String(d.text||'').slice(0,6);
+    return `<g transform="translate(${x} ${y+hh-bh})"><rect width="${bw}" height="${bh}" rx="${bh*.22}" fill="#0a1028" stroke="${c}" stroke-width="${z*.08}"/>
       <rect x="${z*.08}" y="${bh-z*.2}" width="${(bw-z*.16)*frac}" height="${z*.12}" rx="${z*.05}" fill="${c}"/>
       <text x="${bw/2}" y="${bh*.42}" font-size="${z*(t.length>4?.5:.6)}" font-family="${FONT}" font-weight="800" fill="#fff" text-anchor="middle" dominant-baseline="central">${esc(t)}${rem!==null?`<tspan fill="${c}" dx="${z*.12}">${Math.ceil(rem)}</tspan>`:''}</text></g>`;}).join('')}</g>`};
 }
@@ -1662,8 +1690,9 @@ function buildInsp(){
       ${s.type==='marker'?`<div class="sect"><h2>Over their head</h2>
         <div style="display:flex;flex-wrap:wrap;gap:4px"><button data-head="" title="None" style="width:34px;height:34px;padding:0;${!s.head?'outline:2px solid #fff':''}">—</button>${HEAD_GROUPS.map(([g,list])=>list.map(([k,l])=>`<button data-head="${k}" title="${l}" style="width:34px;height:34px;padding:0;${s.head===k?'outline:2px solid #fff;':''}"><svg viewBox="-11 -11 22 22" width="26" height="26">${headGlyph(k,20)}</svg></button>`).join('')).join('')}</div>
         ${sl.anim&&s.head?numRow('headStart','Shown from (s)',.1,0,animLenOf(sl))+numRow('headEnd','Hidden at (s)',.1,0,animLenOf(sl))+'<p class="note">0 = until the end.</p>':''}</div>`:''}
-      ${s.type==='marker'?`<div class="sect"><h2>Debuffs</h2>${(Array.isArray(s.debuffs)?s.debuffs:[]).map((d,i)=>`<div class="dbrow${sl.anim?' anim':''}"><input type="text" data-db="${i}:text" maxlength="6" placeholder="Name"><input type="color" data-db="${i}:color" style="height:24px;padding:1px"><input type="number" data-db="${i}:dur" step="1" min="0" placeholder="secs" title="Timer (seconds, 0 = none)">${sl.anim?`<input type="number" data-db="${i}:start" step=".5" min="0" placeholder="at" title="Applied at (seconds)">`:''}<button class="ib" data-dbdel="${i}" title="Remove">✕</button></div>${sl.anim&&+d.dur>0?`<div style="margin:-2px 0 4px"><button class="ib" data-dbaoe="${i}" style="color:var(--accent)">+ AoE on this player when it runs out</button></div>`:''}`).join('')}
-        <div class="btnrow">${DEBUFF_PRESETS.map(([n,c])=>`<button data-dbadd="${n}|${c}" style="padding:2px 7px;border-color:${c}">${n}</button>`).join('')}<button data-dbadd="Debuff|#b46bff" style="padding:2px 7px">+ Other</button></div>
+      ${s.type==='marker'?`<div class="sect"><h2>Debuffs &amp; buffs</h2>${(Array.isArray(s.debuffs)?s.debuffs:[]).map((d,i)=>`<div class="dbrow${d.icon?' st':''}${sl.anim?' anim':''}">${d.icon?`<div class="dbname" title="${esc(String(d.text||''))}"><img src="${stIcon(d.icon)}" alt="" onerror="this.style.visibility='hidden'"><span>${esc(String(d.text||''))}</span></div>`:`<input type="text" data-db="${i}:text" maxlength="6" placeholder="Name"><input type="color" data-db="${i}:color" style="height:24px;padding:1px">`}<input type="number" data-db="${i}:dur" step="1" min="0" placeholder="secs" title="Timer (seconds, 0 = none)">${sl.anim?`<input type="number" data-db="${i}:start" step=".5" min="0" placeholder="at" title="Applied at (seconds)">`:''}<button class="ib" data-dbdel="${i}" title="Remove">✕</button></div>${sl.anim&&+d.dur>0?`<div style="margin:-2px 0 4px"><button class="ib" data-dbaoe="${i}" style="color:var(--accent)">+ AoE on this player when it runs out</button></div>`:''}`).join('')}
+        <div class="stsearch"><input type="search" id="stQ" placeholder="Add a status — search every buff/debuff in the game…" autocomplete="off"><div class="stres" id="stRes"></div></div>
+        <div class="btnrow"><button data-dbadd="Debuff|#b46bff" style="padding:2px 7px" title="A made-up label with your own text and colour">+ Custom label</button></div>
         <p class="note">Shown above the player (max 6 letters). The number is the timer in seconds${sl.anim?' — it counts down during playback, from the “at” time':''}.</p></div>`:''}
       ${sl.anim?`<div class="sect"><h2>Timing</h2>
         ${numRow('start','Appears at (s)',.1,0,animLenOf(sl))}${AOE.has(s.type)?numRow('tele','Telegraph (s)',.1,0,15)+numRow('hit','Hit effect (s)',.1,0,5)+`<div class="chks">${chk('stay','Stay after it goes off')}</div><p class="note">Telegraph = dashed warning shown before it goes off; it then flashes for the hit effect time. Leave both 0 to just show it from “Appears at”.</p>`:numRow('end','Disappears at (s)',.1,0,animLenOf(sl))+'<p class="note">0 = never disappears.</p>'}
@@ -1730,6 +1759,7 @@ function fixOldHits(){
 function pullT0(items){const a=items.filter(i=>i.auto&&i.at).map(i=>i.at);const sl=curSlideDoc();return sl&&sl.startedAt?sl.startedAt:(a.length?Math.min(...a):0);}
 const insp=$('insp');
 insp.addEventListener('input',e=>{
+  if(e.target.id==='stQ'){renderStatusResults(e.target.value);return;}
   if(e.target.dataset.onlyshown!==undefined){onlyShownList=e.target.checked;lsSet('ffxiv-only-shown',onlyShownList?'1':'0');buildInsp();return;}
   const el=e.target;let v=readVal(el);if(v===null)return;
   const key=el.dataset.k||el.dataset.a||(el.dataset.ap&&el.dataset.ap.split(':')[1])||el.dataset.multi;
@@ -1784,6 +1814,8 @@ insp.addEventListener('click',e=>{
   const pk=e.target.closest('[data-pick]');if(pk&&selIds.length===1){picking={id:selIds[0],field:pk.dataset.pick};renderTools();toast('Click a player or item on the arena (Esc to cancel)');return;}
   const one=selItems()[0];
   const hd=e.target.closest('[data-head]');if(hd&&one){patchItem(one.id,{head:hd.dataset.head||null});setTimeout(buildInsp);return;}
+  const sta=e.target.closest('[data-stadd]');if(sta&&one){const st=statusList().find(x=>x.id===+sta.dataset.stadd);if(st){const dbs=clone(one.debuffs||[]);
+      dbs.push({sid:st.id,icon:st.icon,text:st.name,color:st.cat===2?'#ff6b6b':'#4dabff',dur:0,start:isAnimSlide()?r2(playT):0});patchItem(one.id,{debuffs:dbs});setTimeout(buildInsp);}return;}
   const dba=e.target.closest('[data-dbadd]');if(dba&&one){const[n,c]=dba.dataset.dbadd.split('|');const dbs=clone(one.debuffs||[]);dbs.push({text:n.slice(0,6),color:c,dur:0,start:isAnimSlide()?r2(playT):0});patchItem(one.id,{debuffs:dbs});setTimeout(buildInsp);return;}
   const dbd=e.target.closest('[data-dbdel]');if(dbd&&one){const dbs=clone(one.debuffs||[]);dbs.splice(+dbd.dataset.dbdel,1);patchItem(one.id,{debuffs:dbs});setTimeout(buildInsp);return;}
   const dbo=e.target.closest('[data-dbaoe]');if(dbo&&one){const d=(one.debuffs||[])[+dbo.dataset.dbaoe];if(d){const at=r2((+d.start||0)+(+d.dur||0));
