@@ -25,6 +25,7 @@ Only needs Python 3.8+ (no extra packages).
 """
 import argparse, http.client, json, math, queue, re, socket, socketserver, ssl, sys, threading, time
 
+PHASE_GAP_S = 8          # nothing targetable this long, then something is again = new phase (ultimates)
 TRACK_FLUSH_S = 0.5      # how often recorded movement is posted to the board (live viewers see it this quickly)
 
 DB_HOST = "ffxiv-diagram-default-rtdb.firebaseio.com"
@@ -89,6 +90,8 @@ class Board:
         self.last_arena = None    # (fight, slide, arena) of the latest pull, for Overhead
         self.phases = []          # current pull's arena changes [{from, arena}]
         self.seg = None           # after the party is moved somewhere else mid-pull: {t0, from, bbox, n}
+        # boss phases of the current pull (ultimates): start of phase 2, 3, ... in seconds
+        self.bph = {"starts": [], "last": set(), "seen": set(), "gap": None}
         self.prev_me = None       # (rel_ms, x, y) last party centre, to spot those moves
         self.fight = None         # fight doc the current pull belongs to
         self.arena = None         # current pull slide's arena (dict)
@@ -234,6 +237,7 @@ class Board:
             arena = dict((fight or {}).get("arena") or dict(DEFAULT_ARENA, cx=self.args.cx, cy=self.args.cy, radius=self.args.radius))
             self.arena, self.ctr, self.ctr_set, self.bbox = arena, [0.0, 0.0, 0], None, None
             self.seg, self.prev_me = None, None
+            self.bph = {"starts": [], "last": set(), "seen": set(), "gap": None}
             sid = f"pull-{unix_ms}"
             self._flush_track()
             self.slide, self.slide_t0, self.z = sid, unix_ms, 0
@@ -243,7 +247,7 @@ class Board:
                     self.trk["s"].append([0, eid, lst])
             slide = {"id": sid, "title": f"Pull #{self.pull_n}", "kind": "pull", "pull": self.pull_n, "fight": fid,
                      "order": self.pull_n, "startedAt": unix_ms, "arena": arena}
-            self.phases = list((fight or {}).get("arenaPhases") or [])
+            self.phases = [p for p in ((fight or {}).get("arenaPhases") or []) if isinstance(p, dict) and not p.get("phase")]
             if self.phases:
                 slide["arenaPhases"] = self.phases   # arena changes during the fight (from: seconds)
             self.q.put(("slide", f"/slides/{sid}", slide))
@@ -399,6 +403,7 @@ class Board:
                 self.enemies = cur
                 if not trk or rel < 0 or not msg.get("c"):
                     return
+                self._boss_phase(rel, cur)
                 for e in msg.get("e") or []:
                     if isinstance(e, list) and len(e) >= 8 and num(e[4]) >= 4 and e[6]:   # boss-sized and targetable: include in arena extent (hidden helpers sit all over the room)
                         self._extent(num(e[1]), num(e[2]))
@@ -421,6 +426,77 @@ class Board:
             if trk and time.time() - trk["t"] >= TRACK_FLUSH_S:
                 self._flush_track()
                 self._update_centre()
+
+    # ---------- boss phases (ultimates) ----------
+    def _boss_phase(self, rel, enemies):
+        """Spots phase changes like Foresight does: the targetable enemies are replaced by a boss
+        not seen yet this pull, or nothing was targetable for PHASE_GAP_S and something is again."""
+        b = self.bph
+        up = [(nm, rad) for (x, y, rad, tg, nm) in enemies.values() if tg and rad >= 2.5 and nm]
+        names = {nm for nm, _ in up}
+        if not names:
+            if b["gap"] is None:
+                b["gap"] = rel
+            return
+        swapped = bool(b["last"]) and not (names & b["last"]) and any(rad >= 4 and nm not in b["seen"] for nm, rad in up)
+        long_gap = b["gap"] is not None and rel - b["gap"] >= PHASE_GAP_S * 1000
+        last_start = b["starts"][-1] if b["starts"] else 0
+        if (swapped or long_gap) and rel / 1000 - last_start > 10:
+            self._phase_started(max(0, int(rel / 1000)), "new boss" if swapped else "back after a transition")
+        b["gap"] = None
+        b["last"] = names
+        b["seen"] |= names
+
+    def _phase_started(self, t, why):
+        b = self.bph
+        b["starts"].append(t)
+        n = len(b["starts"]) + 1
+        print(f"  Phase {n} at {t // 60}:{t % 60:02d} ({why})")
+        if self.slide:
+            self.q.put(("put", f"/slides/{self.slide}/bossPhases", list(b["starts"])))
+        # a party move just before (taken to the phase's own platform) belongs to this phase
+        if self.seg and not self.seg.get("phase") and t - self.seg["from"] <= 40:
+            self.seg["phase"] = n
+        # this phase's arena from an earlier pull's Overhead shot: switch to it now
+        pa = ((self.fight or {}).get("phaseArenas") or {}).get(str(n))
+        if isinstance(pa, dict):
+            self._pull_phase(t, pa, n)
+            print(f"  Arena for phase {n} applied")
+
+    def _cur_boss_phase(self):
+        return len(self.bph["starts"]) + 1
+
+    def _pull_phase(self, t, pa, n, slide=None, phases=None):
+        """Puts phase n's arena on one pull, from that pull's own phase start t."""
+        own = phases is None
+        lst = self.phases if own else phases
+        out = [p for p in lst if isinstance(p, dict) and p.get("phase") != n and not (not p.get("phase") and abs(num(p.get("from")) - t) < 20)]
+        out.append({"from": t, "phase": n, "arena": dict(pa)})
+        out.sort(key=lambda p: num(p.get("from")))
+        if own:
+            self.phases = out
+        sid = slide or self.slide
+        if sid:
+            self.q.put(("put", f"/slides/{sid}/arenaPhases", out))
+        return out
+
+    def _store_phase_arena(self, n, pa, keep_img=True):
+        """Remembers phase n's arena on the fight, for the next pulls."""
+        f = self.fight
+        if not f:
+            return
+        pas = dict(f.get("phaseArenas") or {})
+        old = pas.get(str(n))
+        arena = dict(pa)
+        if keep_img and isinstance(old, dict) and old.get("img") and not arena.get("img"):
+            for k in ("img", "imgX", "imgY", "imgW", "imgRot", "shape", "w", "h"):
+                if k in old:
+                    arena[k] = old[k]
+            if old.get("measured"):
+                return  # measured by Overhead: keep it
+        pas[str(n)] = arena
+        f["phaseArenas"] = pas
+        self.q.put(("put", f"/fights/{f['id']}/phaseArenas", pas))
 
     def _extent(self, x, y):
         if self.seg is not None:
@@ -482,7 +558,15 @@ class Board:
                 self.seg["set"] = (cx, cy, rad)
                 pa = {k: v for k, v in self.arena.items() if not k.startswith("img")}
                 pa.update(cx=cx, cy=cy, radius=rad)
-                self._upsert_phase(self.seg["from"], pa)
+                n = self.seg.get("phase")
+                stored = ((self.fight or {}).get("phaseArenas") or {}).get(str(n)) if n else None
+                if isinstance(stored, dict) and stored.get("measured"):
+                    return  # Overhead measured this phase's arena already
+                if n:
+                    self._pull_phase(self.bph["starts"][n - 2], pa, n)
+                    self._store_phase_arena(n, pa)
+                else:
+                    self._upsert_phase(self.seg["from"], pa)
                 print(f"  Arena change at {self.seg['from'] // 60}:{self.seg['from'] % 60:02d}: centre ({cx:g}, {cy:g}), radius {rad:g}")
             return
         if not self.slide or not self.arena or self.ctr[2] < 50 or not self.bbox:
@@ -552,6 +636,34 @@ class Board:
             print(f"  Arena measured in game: {a['shape']} " +
                   (f"{num(a.get('w')):g}x{num(a.get('h')):g}" if a["shape"] == "rect" else f"radius/half-width {num(a.get('radius')):g}") +
                   f", centre ({num(a.get('cx')):g}, {num(a.get('cy')):g})")
+        n = self._cur_boss_phase() if self.slide == slide else 1
+        if n >= 2 and slide and arena:
+            # Ultimates: phase 2+ gets its own arena, switched to whenever that phase starts
+            # (not at a fixed time - phases end early on a faster kill), on this pull, the next
+            # ones, and every earlier pull that got that far.
+            t = self.bph["starts"][n - 2]
+            with self.lock:
+                base = next((p["arena"] for p in self.phases if isinstance(p, dict) and p.get("phase") == n), arena)
+                pa = {k: v for k, v in dict(base, **upd).items()}
+                if num(d.get("radius")) > 0:
+                    pa["radius"] = num(d.get("radius"))
+                if isinstance(a, dict) and a.get("shape"):
+                    pa["measured"] = True
+                self._pull_phase(t, pa, n)
+                self._store_phase_arena(n, pa, keep_img=False)
+            m = 0
+            if fight and not self.args.dry_run:
+                slides = self._request("GET", self.base + "/slides", attr="iconn") or {}
+                for sid, sl in slides.items():
+                    if sid == slide or not isinstance(sl, dict) or sl.get("kind") != "pull" or (sl.get("fight") or "") != fight["id"]:
+                        continue
+                    starts = sl.get("bossPhases") or []
+                    if len(starts) >= n - 1:
+                        self._pull_phase(int(num(starts[n - 2])), pa, n, slide=sid, phases=list(sl.get("arenaPhases") or []))
+                        m += 1
+            where = f"phase {n} of {(fight or {}).get('name', 'this pull')}" + (f" (and {m} earlier pulls)" if m else "")
+            print(f"  Arena picture for {where}")
+            return f"ok|{where}"
         if (d.get("phase") or self.seg) and slide and arena and self.slide == slide:
             # The arena changed mid-fight (ultimates), or the party was moved to another spot: the
             # picture goes on that arena change (from when the party moved, or a moment before now),
