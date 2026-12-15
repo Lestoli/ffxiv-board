@@ -1497,13 +1497,16 @@ document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu')&&!e.ta
 
 // ================= tools =================
 function renderTools(){
-  $('tools').innerHTML=TOOLS.map(t=>t==='-'?'<div class="div"></div>':(!canWrite&&!['select','hand'].includes(t[0]))?'':`<button data-tool="${t[0]}" class="${tool===t[0]?'on':''}" title="${t[1]}"><svg viewBox="0 0 24 24">${ICON[t[0]]}</svg></button>`).join('');
+  $('tools').innerHTML=TOOLS.map(t=>t==='-'?'<div class="div"></div>':(!canWrite&&!['select','hand'].includes(t[0]))?'':`<button data-tool="${t[0]}" class="${tool===t[0]?'on':''}" title="${t[1]}"><svg viewBox="0 0 24 24">${ICON[t[0]]}</svg></button>`).join('')+
+    (canWrite?`<div class="div"></div><button data-freemove class="${freeMove?'on':''}" title="${freeMove?'Smooth movement is on: things follow the mouse freely. Click to snap to the grid again. (Hold Alt while dragging to snap just this once.)':'Snapping to the grid. Click for smooth movement. (Hold Alt while dragging for smooth movement just this once.)'}"><svg viewBox="0 0 24 24">${freeMove
+      ?'<path d="M3 15c3-6 6-6 9 0s6 6 9 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'
+      :'<g fill="currentColor"><circle cx="5" cy="5" r="1.6"/><circle cx="12" cy="5" r="1.6"/><circle cx="19" cy="5" r="1.6"/><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/><circle cx="5" cy="19" r="1.6"/><circle cx="12" cy="19" r="1.6"/><circle cx="19" cy="19" r="1.6"/></g>'}</svg></button>`:'');
   const svg=$('stage');svg.classList.remove('t-pen','t-text','t-eraser','t-hand','t-arrowd','t-stamp','t-tether','t-pick');
   svg.classList.add(picking?'t-pick':'t-'+(DEF[tool]&&!['text','tether'].includes(tool)?'stamp':tool));
   renderToolOpts();
 }
 function setTool(t){tool=t;tetherStart=null;picking=null;closeTextEd(true);if(t!=='select'&&selIds.length&&['pen','eraser','arrowd'].includes(t)){selIds=[];sendPresence({sel:[]});buildInsp();}renderTools();scheduleRender();}
-$('tools').addEventListener('click',e=>{const b=e.target.closest('[data-tool]');if(b)setTool(b.dataset.tool);});
+$('tools').addEventListener('click',e=>{if(e.target.closest('[data-freemove]')){setFreeMove(!freeMove);return;}const b=e.target.closest('[data-tool]');if(b)setTool(b.dataset.tool);});
 function renderToolOpts(){
   const el=$('toolopts');const ts=toolStyle[tool];
   if(!ts||!canWrite){el.classList.remove('on');return;}
@@ -1525,7 +1528,14 @@ function addItem(it,select=true){if(!edit('items',it.id,it))return;if(select){se
 function polar(p){const A=arenaOf(curSlideDoc()),dx=p.x-A.cx,dy=p.y-A.cy;let a=Math.atan2(dx,-dy)*180/Math.PI;if(a<0)a+=360;const d=Math.hypot(dx,dy);return{d,a:d<1e-9?0:a};}
 function fromPolar(d,a){const A=arenaOf(curSlideDoc()),t=a*Math.PI/180;return{x:r2(A.cx+d*Math.sin(t)),y:r2(A.cy-d*Math.cos(t))};}
 const normRot=a=>r2(((a+180)%360+360)%360-180);
-function snap(v){const st=arenaOf(curSlideDoc()).snap;return st>0?r2(Math.round(v/st)*st):r2(v);}
+// Smooth movement: things follow the mouse freely instead of snapping to the grid (button under the tools;
+// holding Alt while dragging does the opposite of the button for that drag).
+let freeMove=lsGet('ffxiv-free-move')==='1',_altHeld=false;
+addEventListener('pointerdown',e=>{_altHeld=e.altKey;},true);addEventListener('pointermove',e=>{_altHeld=e.altKey;},true);
+addEventListener('keydown',e=>{if(e.key==='Alt')_altHeld=true;},true);addEventListener('keyup',e=>{if(e.key==='Alt')_altHeld=false;},true);addEventListener('blur',()=>{_altHeld=false;});
+function snapOn(){return freeMove===_altHeld;}
+function snap(v){const st=arenaOf(curSlideDoc()).snap;return st>0&&snapOn()?r2(Math.round(v/st)*st):r2(v);}
+function setFreeMove(v){freeMove=v;lsSet('ffxiv-free-move',v?'1':'0');renderTools();toast(v?'Smooth movement — things follow the mouse (hold Alt to snap)':'Snapping to the grid (hold Alt for smooth movement)');}
 const selItems=()=>selIds.map(id=>getDoc('items',id)).filter(Boolean);
 function setSel(ids){selIds=ids;sendPresence({sel:ids.slice(0,40)});buildInsp();scheduleRender();}
 
@@ -2045,7 +2055,7 @@ document.addEventListener('keydown',e=>{
   if(!canWrite)return;
   if((e.key==='Delete'||e.key==='Backspace')&&selSlides.size&&!selIds.length){e.preventDefault();askDeleteSlides();return;}
   const its=selItems();if(!its.length)return;
-  const step=(arenaOf(curSlideDoc()).snap||.5)*(e.shiftKey?5:1);
+  const step=(snapOn()?(arenaOf(curSlideDoc()).snap||.5):.1)*(e.shiftKey?5:1);
   const mv={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
   if(mv){e.preventDefault();its.filter(it=>!it.posLock).forEach(it=>{const q=+it.rotOff?rotPt(mv[0],mv[1],-it.rotOff,[0,0]):mv;patchItem(it.id,{x:r2(it.x+q[0]*step),y:r2(it.y+q[1]*step)});});return;}
   if(k==='q'||k==='e'){its.filter(it=>ROTATABLE.has(it.type)).forEach(it=>patchItem(it.id,{rot:normRot((it.rot||0)+(k==='e'?1:-1)*(e.shiftKey?5:15))}));return;}
