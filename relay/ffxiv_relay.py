@@ -251,6 +251,8 @@ class Board:
             if self.phases:
                 slide["arenaPhases"] = self.phases   # arena changes during the fight (from: seconds)
             self.q.put(("slide", f"/slides/{sid}", slide))
+            if isinstance((fight or {}).get("waymarks"), list):
+                self._put_waymarks(sid, fight["waymarks"])
             self.last_arena = (fight, sid, arena)
             if self.roster:
                 self.q.put(("put", f"/tracks/{sid}/party", self._party_doc()))
@@ -480,6 +482,23 @@ class Board:
             self.q.put(("put", f"/slides/{sid}/arenaPhases", out))
         return out
 
+    # ---------- waymarks (from Overhead) ----------
+    WM_MARKS = ["A", "B", "C", "D", "1", "2", "3", "4"]
+
+    def _put_waymarks(self, sid, marks):
+        """Waymark items on one slide where they are in game; marks not placed are removed."""
+        have = {m["m"]: m for m in marks}
+        for i, mk in enumerate(self.WM_MARKS):
+            iid = f"wm_{sid}_{mk}"
+            m = have.get(mk)
+            if not m:
+                self.q.put(("item", iid, None))
+                continue
+            self.q.put(("item", iid, {"id": iid, "slide": sid, "type": "waymark", "mark": mk, "name": f"Waymark {mk}",
+                                      "x": r2(num(m["x"])), "y": r2(num(m["y"])), "z": -100 + i, "size": 1, "color": "#ffffff",
+                                      "opacity": 1, "stroke": True, "visible": True, "locked": False, "label": "", "labelSize": 1.5,
+                                      "fromGame": True}))
+
     def _store_phase_arena(self, n, pa, keep_img=True):
         """Remembers phase n's arena on the fight, for the next pulls."""
         f = self.fight
@@ -626,6 +645,19 @@ class Board:
             print(f"  ! Couldn't save the Overhead picture to the board ({kb} KB)")
             return f"couldn't save the picture to the board ({kb} KB) - see the relay window"
         print(f"  Overhead picture saved to the board ({kb} KB)")
+        wms = [m for m in (d.get("waymarks") or []) if isinstance(m, dict) and str(m.get("m")) in self.WM_MARKS]
+        if wms and fight:
+            wms = [{"m": str(m["m"]), "x": r2(num(m.get("x"))), "y": r2(num(m.get("y")))} for m in wms]
+            fight["waymarks"] = wms
+            self.q.put(("put", f"/fights/{fight['id']}/waymarks", wms))
+            wslides = [slide] if slide else []
+            if not self.args.dry_run:
+                allsl = self._request("GET", self.base + "/slides", attr="iconn") or {}
+                wslides += [sid for sid, sl in allsl.items() if sid != slide and isinstance(sl, dict) and sl.get("kind") == "pull"
+                            and (sl.get("fight") or "") == fight["id"]]
+            for sid in wslides:
+                self._put_waymarks(sid, wms)
+            print(f"  Waymarks {' '.join(m['m'] for m in wms)} put on {len(wslides)} pull(s) of {fight.get('name', '')}")
         upd = {"img": iid, "imgX": num(d.get("cx")), "imgY": num(d.get("cy")), "imgW": round(2 * num(d.get("half")), 2), "imgRot": 0}
         # Shape and size measured in game from the arena's walls / floor edge
         a = d.get("arena")
