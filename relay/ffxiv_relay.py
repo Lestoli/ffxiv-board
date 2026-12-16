@@ -73,6 +73,7 @@ class Board:
         self.slide_t0 = 0
         self.z = 0
         self.seq = 0
+        self.cast_dir = {}          # (source id, action id) -> (time ms, aim, facing) of a cast aimed away from the caster's facing
         self.conn = None
         self.rconn = None
         self.iconn = None   # Overhead requests run on their own connection (different thread)
@@ -270,6 +271,21 @@ class Board:
         shape = int(num(f[5], 0))
         length, width = num(f[7]), num(f[8])
         x, y, head = num(f[12], self.args.cx), num(f[14], self.args.cy), num(f[15])
+        # Some casts point a different way from where the caster faces (e.g. E12S "The Art of Darkness":
+        # the half-room cleave goes to the boss's side). The cast line carries that aim (field 15, vs the
+        # caster's facing in field 16), but the effect line only has the caster's facing - so the effect
+        # reuses the aim of its cast.
+        key = (f[10], f[3])
+        if typ == "cast" and len(f) > 16 and f[16].strip():
+            d = abs((num(f[15]) - num(f[16]) + math.pi) % (2 * math.pi) - math.pi)
+            if d > 0.2:
+                self.cast_dir[key] = (unix_ms, num(f[15]), num(f[16]))
+            else:
+                self.cast_dir.pop(key, None)
+        elif typ == "effect" and key in self.cast_dir and unix_ms - self.cast_dir[key][0] < 30000:
+            c = self.cast_dir[key]
+            if abs((head - c[2] + math.pi) % (2 * math.pi) - math.pi) < 0.15:   # effect only knows the facing: use the cast's aim
+                head = c[1]
         # players hit: "id/Name/JOB/rank" entries (rank 1 = closest to the source ... 8 = farthest);
         # the first one listed is the main / intended target
         hit_list = [{"name": m.group(2), "job": m.group(3), "rank": int(m.group(4))}
